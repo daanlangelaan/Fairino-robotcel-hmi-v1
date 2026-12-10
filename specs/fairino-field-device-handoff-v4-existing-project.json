@@ -5,7 +5,7 @@
   "project": {
     "id": "fairino-filter-check-valve-cell",
     "name": "Robotcel filter en keerklep verlijming",
-    "revision": "V4-rc23-productiemachine"
+    "revision": "V4-rc23-dispenser-2"
   },
   "robotPlatform": {
     "manufacturer": "FAIRINO",
@@ -193,7 +193,7 @@
       "id": "status-tower",
       "deviceName": "Signaaltoren 1",
       "processLocation": "Robotcel",
-      "functionDescription": "Geeft de machine-status visueel en akoestisch weer",
+      "functionDescription": "Geeft de machinestatus weer met vier lampkleuren",
       "libraryItemId": "zdnyi-dh50-4w-j-signal-tower",
       "libraryVersion": 2,
       "catalogReviewAcceptance": "accepted-for-project-use",
@@ -208,15 +208,15 @@
           "assignmentStatus": "assigned",
           "controllerEndpoint": {
             "controllerId": "existing-m31-do-expansion",
-            "channelId": "DO3",
+            "channelId": "DO10",
             "addresses": [
               {
                 "namespace": "m31-physical",
-                "value": "DO3"
+                "value": "DO10"
               },
               {
                 "namespace": "modbus-coil-zero-based",
-                "value": "2"
+                "value": "9"
               }
             ]
           },
@@ -232,15 +232,15 @@
           "assignmentStatus": "assigned",
           "controllerEndpoint": {
             "controllerId": "existing-m31-do-expansion",
-            "channelId": "DO4",
+            "channelId": "DO13",
             "addresses": [
               {
                 "namespace": "m31-physical",
-                "value": "DO4"
+                "value": "DO13"
               },
               {
                 "namespace": "modbus-coil-zero-based",
-                "value": "3"
+                "value": "12"
               }
             ]
           },
@@ -256,15 +256,15 @@
           "assignmentStatus": "assigned",
           "controllerEndpoint": {
             "controllerId": "existing-m31-do-expansion",
-            "channelId": "DO5",
+            "channelId": "DO15",
             "addresses": [
               {
                 "namespace": "m31-physical",
-                "value": "DO5"
+                "value": "DO15"
               },
               {
                 "namespace": "modbus-coil-zero-based",
-                "value": "4"
+                "value": "14"
               }
             ]
           },
@@ -289,30 +289,6 @@
               {
                 "namespace": "modbus-coil-zero-based",
                 "value": "8"
-              }
-            ]
-          },
-          "safeState": "off"
-        },
-        {
-          "direction": "digital-output",
-          "signalName": "DO_BUZZER",
-          "signalDescription": "Activeert de zoemer",
-          "devicePortIds": [
-            "terminal-buzzer-orange"
-          ],
-          "assignmentStatus": "assigned",
-          "controllerEndpoint": {
-            "controllerId": "existing-m31-do-expansion",
-            "channelId": "DO10",
-            "addresses": [
-              {
-                "namespace": "m31-physical",
-                "value": "DO10"
-              },
-              {
-                "namespace": "modbus-coil-zero-based",
-                "value": "9"
               }
             ]
           },
@@ -953,6 +929,142 @@
             ]
           },
           "safeState": "inactive-low-pressure-or-sensor-fault"
+        }
+      ]
+    },
+    {
+      "id": "check-valve-dispenser-2-feed-valve",
+      "deviceName": "Magneetventiel 5",
+      "processLocation": "Keerklepdispenser 2",
+      "functionDescription": "Bedient de schuif van keerklepdispenser 2",
+      "libraryItemId": "heschen-4v210-08-dc24v",
+      "libraryVersion": 2,
+      "io": [
+        {
+          "direction": "digital-output",
+          "signalName": "DO_CHECK_VALVE_2_FEED",
+          "signalDescription": "Bedient de schuif van keerklepdispenser 2",
+          "devicePortIds": [
+            "coil-command"
+          ],
+          "assignmentStatus": "assigned",
+          "controllerEndpoint": {
+            "controllerId": "existing-m31-do-expansion",
+            "channelId": "DO3",
+            "addresses": [
+              {
+                "namespace": "m31-physical",
+                "value": "DO3"
+              },
+              {
+                "namespace": "modbus-coil-zero-based",
+                "value": "2"
+              }
+            ]
+          },
+          "safeState": "de-energized"
+        }
+      ]
+    },
+    {
+      "id": "check-valve-dispenser-2-open-sensor",
+      "deviceName": "Cilindersensor 10",
+      "processLocation": "Keerklepdispenser 2",
+      "functionDescription": "Detecteert de open eindstand van keerklepdispenser 2",
+      "libraryItemId": "dmsh-pnp-magnetic-cylinder-sensor",
+      "libraryVersion": 1,
+      "io": [
+        {
+          "direction": "digital-input",
+          "signalName": "DI_CHECK_VALVE_2_GATE_OPEN",
+          "signalDescription": "Detecteert de open eindstand van keerklepdispenser 2",
+          "devicePortIds": [
+            "terminal-signal"
+          ],
+          "assignmentStatus": "assigned",
+          "controllerEndpoint": {
+            "controllerId": "existing-m31-di-host",
+            "channelId": "DI14",
+            "addresses": [
+              {
+                "namespace": "m31-physical",
+                "value": "DI14"
+              },
+              {
+                "namespace": "modbus-discrete-input-zero-based",
+                "value": "13"
+              }
+            ]
+          },
+          "safeState": "inactive"
+        }
+      ]
+    },
+    {
+      "id": "check-valve-dispenser-2-closed-sensor",
+      "deviceName": "Cilindersensor 11",
+      "processLocation": "Keerklepdispenser 2",
+      "functionDescription": "Detecteert de gesloten eindstand van keerklepdispenser 2",
+      "libraryItemId": "dmsh-pnp-magnetic-cylinder-sensor",
+      "libraryVersion": 1,
+      "io": [
+        {
+          "direction": "digital-input",
+          "signalName": "DI_CHECK_VALVE_2_GATE_CLOSED",
+          "signalDescription": "Detecteert de gesloten eindstand van keerklepdispenser 2",
+          "devicePortIds": [
+            "terminal-signal"
+          ],
+          "assignmentStatus": "assigned",
+          "controllerEndpoint": {
+            "controllerId": "existing-m31-di-host",
+            "channelId": "DI15",
+            "addresses": [
+              {
+                "namespace": "m31-physical",
+                "value": "DI15"
+              },
+              {
+                "namespace": "modbus-discrete-input-zero-based",
+                "value": "14"
+              }
+            ]
+          },
+          "safeState": "inactive"
+        }
+      ]
+    },
+    {
+      "id": "check-valve-dispenser-2-stock-sensor",
+      "deviceName": "Glasvezelsensor 3",
+      "processLocation": "Keerklepdispenser 2",
+      "functionDescription": "Detecteert een beschikbare keerklep bij dispenser 2",
+      "libraryItemId": "gtric-e3x-na41",
+      "libraryVersion": 2,
+      "io": [
+        {
+          "direction": "digital-input",
+          "signalName": "DI_CHECK_VALVE_2_STOCK_PRESENT",
+          "signalDescription": "Detecteert een beschikbare keerklep bij dispenser 2",
+          "devicePortIds": [
+            "terminal-signal"
+          ],
+          "assignmentStatus": "assigned",
+          "controllerEndpoint": {
+            "controllerId": "existing-m31-di-host",
+            "channelId": "DI16",
+            "addresses": [
+              {
+                "namespace": "m31-physical",
+                "value": "DI16"
+              },
+              {
+                "namespace": "modbus-discrete-input-zero-based",
+                "value": "15"
+              }
+            ]
+          },
+          "safeState": "inactive"
         }
       ]
     }

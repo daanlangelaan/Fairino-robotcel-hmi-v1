@@ -9,14 +9,14 @@ M31_DI_SAFETY_DIAGNOSTIC = 0
 -- Zero-based Modbus coil addresses.
 DO_GRIPPER_CLOSE = 0
 DO_CLAMP_CLOSE = 1
-DO_LAMP_GREEN = 2
-DO_LAMP_ORANGE = 3
-DO_LAMP_RED = 4
+DO_CHECK_VALVE_2_FEED = 2
 DO_CHECK_VALVE_PRESS = 5
 DO_CHECK_VALVE_FEED = 6
 DO_GLUE_TRIGGER = 7
 DO_LAMP_BLUE = 8
-DO_BUZZER = 9
+DO_LAMP_GREEN = 9
+DO_LAMP_ORANGE = 12
+DO_LAMP_RED = 14
 
 -- Zero-based Modbus discrete-input addresses.
 DI_CHECK_VALVE_PICK_PRESENT = 1
@@ -31,6 +31,9 @@ DI_CHECK_VALVE_GATE_OPEN = 9
 DI_CHECK_VALVE_GATE_CLOSED = 10
 DI_AIR_PRESSURE_OK = 11
 DI_DRYING_POSITION_OCCUPIED = 12
+DI_CHECK_VALVE_2_GATE_OPEN = 13
+DI_CHECK_VALVE_2_GATE_CLOSED = 14
+DI_CHECK_VALVE_2_STOCK_PRESENT = 15
 DI_FILTER_DISPENSER_1_PRESENT = 16
 DI_FILTER_DISPENSER_2_PRESENT = 17
 DI_FILTER_DISPENSER_3_PRESENT = 18
@@ -66,32 +69,14 @@ M31_IO_METADATA = {
         modbus_address = 1,
         safe_state = "de-energized",
     },
-    ["DO_LAMP_GREEN"] = {
-        device_name = "Signaaltoren 1",
-        process_location = "Robotcel",
-        function_description = "Geeft de machine-status visueel en akoestisch weer",
+    ["DO_CHECK_VALVE_2_FEED"] = {
+        device_name = "Magneetventiel 5",
+        process_location = "Keerklepdispenser 2",
+        function_description = "Bedient de schuif van keerklepdispenser 2",
         controller_id = "existing-m31-do-expansion",
         channel_id = "DO3",
         modbus_address = 2,
-        safe_state = "off",
-    },
-    ["DO_LAMP_ORANGE"] = {
-        device_name = "Signaaltoren 1",
-        process_location = "Robotcel",
-        function_description = "Geeft de machine-status visueel en akoestisch weer",
-        controller_id = "existing-m31-do-expansion",
-        channel_id = "DO4",
-        modbus_address = 3,
-        safe_state = "off",
-    },
-    ["DO_LAMP_RED"] = {
-        device_name = "Signaaltoren 1",
-        process_location = "Robotcel",
-        function_description = "Geeft de machine-status visueel en akoestisch weer",
-        controller_id = "existing-m31-do-expansion",
-        channel_id = "DO5",
-        modbus_address = 4,
-        safe_state = "off",
+        safe_state = "de-energized",
     },
     ["DO_CHECK_VALVE_PRESS"] = {
         device_name = "Magneetventiel 3",
@@ -123,19 +108,37 @@ M31_IO_METADATA = {
     ["DO_LAMP_BLUE"] = {
         device_name = "Signaaltoren 1",
         process_location = "Robotcel",
-        function_description = "Geeft de machine-status visueel en akoestisch weer",
+        function_description = "Geeft de machinestatus weer met vier lampkleuren",
         controller_id = "existing-m31-do-expansion",
         channel_id = "DO9",
         modbus_address = 8,
         safe_state = "off",
     },
-    ["DO_BUZZER"] = {
+    ["DO_LAMP_GREEN"] = {
         device_name = "Signaaltoren 1",
         process_location = "Robotcel",
-        function_description = "Geeft de machine-status visueel en akoestisch weer",
+        function_description = "Geeft de machinestatus weer met vier lampkleuren",
         controller_id = "existing-m31-do-expansion",
         channel_id = "DO10",
         modbus_address = 9,
+        safe_state = "off",
+    },
+    ["DO_LAMP_ORANGE"] = {
+        device_name = "Signaaltoren 1",
+        process_location = "Robotcel",
+        function_description = "Geeft de machinestatus weer met vier lampkleuren",
+        controller_id = "existing-m31-do-expansion",
+        channel_id = "DO13",
+        modbus_address = 12,
+        safe_state = "off",
+    },
+    ["DO_LAMP_RED"] = {
+        device_name = "Signaaltoren 1",
+        process_location = "Robotcel",
+        function_description = "Geeft de machinestatus weer met vier lampkleuren",
+        controller_id = "existing-m31-do-expansion",
+        channel_id = "DO15",
+        modbus_address = 14,
         safe_state = "off",
     },
     ["DI_CHECK_VALVE_PICK_PRESENT"] = {
@@ -244,6 +247,33 @@ M31_IO_METADATA = {
         controller_id = "existing-m31-di-host",
         channel_id = "DI13",
         modbus_address = 12,
+        safe_state = "inactive",
+    },
+    ["DI_CHECK_VALVE_2_GATE_OPEN"] = {
+        device_name = "Cilindersensor 10",
+        process_location = "Keerklepdispenser 2",
+        function_description = "Detecteert de open eindstand van keerklepdispenser 2",
+        controller_id = "existing-m31-di-host",
+        channel_id = "DI14",
+        modbus_address = 13,
+        safe_state = "inactive",
+    },
+    ["DI_CHECK_VALVE_2_GATE_CLOSED"] = {
+        device_name = "Cilindersensor 11",
+        process_location = "Keerklepdispenser 2",
+        function_description = "Detecteert de gesloten eindstand van keerklepdispenser 2",
+        controller_id = "existing-m31-di-host",
+        channel_id = "DI15",
+        modbus_address = 14,
+        safe_state = "inactive",
+    },
+    ["DI_CHECK_VALVE_2_STOCK_PRESENT"] = {
+        device_name = "Glasvezelsensor 3",
+        process_location = "Keerklepdispenser 2",
+        function_description = "Detecteert een beschikbare keerklep bij dispenser 2",
+        controller_id = "existing-m31-di-host",
+        channel_id = "DI16",
+        modbus_address = 15,
         safe_state = "inactive",
     },
     ["DI_FILTER_DISPENSER_1_PRESENT"] = {

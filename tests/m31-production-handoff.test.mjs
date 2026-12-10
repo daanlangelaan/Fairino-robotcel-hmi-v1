@@ -20,8 +20,8 @@ test("V4 production handoff contains the complete M31-only process I/O", async (
 
   assert.equal(payload.schemaVersion, 4);
   assert.equal(payload.projectMode, "existing-schema-project");
-  assert.equal(payload.fieldDevices.length, 24);
-  assert.equal(signals.filter((signal) => signal.direction === "digital-input").length, 18);
+  assert.equal(payload.fieldDevices.length, 28);
+  assert.equal(signals.filter((signal) => signal.direction === "digital-input").length, 21);
   assert.equal(signals.filter((signal) => signal.direction === "digital-output").length, 10);
   assert.ok(signals.every((signal) => signal.assignmentStatus === "assigned"));
   assert.ok(
@@ -46,7 +46,7 @@ test("physical device names are stable, numbered and separated from functions", 
   assert.ok(names.every((name) => /^\S(?:.*\S)? [1-9][0-9]*$/.test(name)));
   assert.deepEqual(
     names.filter((name) => name.startsWith("Magneetventiel ")),
-    ["Magneetventiel 1", "Magneetventiel 2", "Magneetventiel 3", "Magneetventiel 4"],
+    ["Magneetventiel 1", "Magneetventiel 2", "Magneetventiel 3", "Magneetventiel 4", "Magneetventiel 5"],
   );
   assert.deepEqual(
     names.filter((name) => name.startsWith("Fotocelsensor ")),
@@ -54,7 +54,7 @@ test("physical device names are stable, numbered and separated from functions", 
   );
   assert.deepEqual(
     names.filter((name) => name.startsWith("Cilindersensor ")),
-    Array.from({ length: 9 }, (_, index) => `Cilindersensor ${index + 1}`),
+    Array.from({ length: 11 }, (_, index) => `Cilindersensor ${index + 1}`),
   );
   assert.ok(payload.fieldDevices.every((device) => device.processLocation.trim()));
   assert.ok(payload.fieldDevices.every((device) => device.functionDescription.trim()));
@@ -84,12 +84,22 @@ test("NPN dispenser sensors and PNP process sensors use separate M31 hardware", 
         signal.controllerEndpoint.controllerId === "existing-m31-di-expansion",
     ),
   );
-  assert.equal(pnp.length, 12);
+  assert.equal(pnp.length, 15);
   assert.ok(
     pnp.every(
       ({ signal }) => signal.controllerEndpoint.controllerId === "existing-m31-di-host",
     ),
   );
+});
+
+test("tower and pneumatic valves use their separate M31 commons", async () => {
+  const { fieldDevices } = await handoff();
+  const colors = fieldDevices.find(device => device.id === "status-tower").io;
+  assert.deepEqual(Object.fromEntries(colors.map(s => [s.signalName, s.controllerEndpoint.channelId])), {
+    DO_LAMP_GREEN: "DO10", DO_LAMP_ORANGE: "DO13", DO_LAMP_RED: "DO15", DO_LAMP_BLUE: "DO9",
+  });
+  const valves = fieldDevices.filter(d => d.libraryItemId === "heschen-4v210-08-dc24v");
+  assert.deepEqual(valves.map(d => d.io[0].controllerEndpoint.channelId), ["DO1", "DO2", "DO6", "DO7", "DO3"]);
 });
 
 test("generated Lua map is byte-for-byte derived from the V4 handoff", async () => {

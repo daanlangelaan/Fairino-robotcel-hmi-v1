@@ -22,6 +22,9 @@ for channel = 1, M31_DO_COUNT do
     end
 end
 
+-- DO3 used to command green. Never replay that retained bit to the new valve.
+M31_OUTPUT_SHADOW[DO_CHECK_VALVE_2_FEED + 1] = M31_OUTPUT_INACTIVE_LEVEL
+
 GRIPPER_COMMAND_CLOSED = 0
 if M31_OUTPUT_SHADOW[DO_GRIPPER_CLOSE + 1] == M31_OUTPUT_ACTIVE_LEVEL then
     GRIPPER_COMMAND_CLOSED = 1
