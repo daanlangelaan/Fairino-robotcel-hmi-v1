@@ -38,7 +38,8 @@ function clientFor(reply){
   };
   return c;
 }
-async function bench(t,already=false){
+import {createR37ProgramSession} from "../HMI/hmi/r37-program-session.mjs";
+async function bench(t,already=false,external){
   const directory=mkdtempSync(tmpdir()+"/r37-");
   t.after(()=>rmSync(directory,{recursive:true,force:true}));
   const cfg=cabinetPolicy(policy),invocation="1".repeat(32);
@@ -51,12 +52,20 @@ async function bench(t,already=false){
     if(!dry)consoleSession.accept({...key,type:seq?"present":"closedPresence",sequence:++seq,
       at:Number(process.hrtime.bigint())/1e6,stopImage:cfg.stopImage,supervising:true,exclusive:true,
       areaClear:true,otherControlsExcluded:true});
-    pair=stopFrames(!active);pair.forEach(f=>frames.frame(f));
+    pair=stopFrames(!active);
+    for(const f of pair){
+      if(external){
+        [0,-90,105,0,15,-15].forEach((q,i)=>f.writeDoubleLE(q,16+8*i));
+        f.writeUInt16LE(f.subarray(0,-2).reduce((a,b)=>a+b,0)&65535,1234);
+      }
+      frames.frame(f);
+    }
   }
   tick();
   const timer=setInterval(tick,36);
   t.after(()=>clearInterval(timer));
   const owner=localWielandOwner({cfg,supervision,invocation,directory,current:()=>true,pauseQueries(){throw Error()},
+    station:external?.station,canTransfer:counter=>external?.allow===true && counter===42 && active && !held,
     checkStart:async()=>{},readStopped:async()=>{tick();return {...stamp(),programState:1,mainCode:0,subCode:0,frames:pair};},
     controller:()=>({fr5Stopped:true,cycleRunning:false,rest:frames.read()})});
   t.after(()=>owner.cancel());
@@ -106,7 +115,7 @@ async function bench(t,already=false){
   async function poll(){
     await io.readM31();await io.readWieland();op.observe(m,w);valves.observe(m,w);
     const cell=n9Controls({m31:m,wieland:w,motionReleased:false,resetFault:false,simulated:false,busy:false,powerUncertain:false},
-      op,owner,true,"stopped",{stopHeld:false,programControl:false});
+      op,owner,true,"stopped",{stopHeld:false,programControl:owner.programControl(op.status())});
     const air=valves.view(createServiceAir({mode:"modbus"}).status(cell),cell);
     return {cell,air,tickets:air.items.flatMap(i=>i.actions).filter(a=>a.ticket)};
   }
@@ -130,9 +139,12 @@ test("Bestaande vrijgave wordt niet als Start overgenomen",async t=>{
 });
 test("Start, twee grijperopdrachten, Stop, nieuwe lokale verklaring, Reset en nieuwe Start",async t=>{
   const b=await bench(t);
+  const view=await (await import("./paneel-model.mjs")).paneel(t);
+  view((await b.poll()).cell,"newStart",true);
   await b.choose("newStart");
   const ready=await b.poll();
   assert.equal(ready.tickets.length,4,ready.air.reason);
+  view(ready.cell,"releaseStop",true);
   for(const value of [true,false]){
     const {air}=await b.poll();
     const {ticket}=air.items.find(i=>i.id==="gripper").actions.find(a=>a.value===value);
@@ -147,6 +159,7 @@ test("Start, twee grijperopdrachten, Stop, nieuwe lokale verklaring, Reset en ni
   assert.equal((await b.poll()).cell.permitted.reset,false);
   assert.equal(b.writes.length,5);
   b.dry();
+  view((await b.poll()).cell,"reset",true);
   assert.equal((await b.poll()).cell.permitted.reset,true);
   await b.choose("reset");
   assert.equal((await b.poll()).cell.n9Operation.phase,"powered");
@@ -209,4 +222,54 @@ test("Een na Stop aangehouden procesuitgang sluit terugkeer naar reset uit",asyn
   assert.equal((await b.poll()).cell.permitted.reset,false);
   b.bank.doReadback[0]=false;
   assert.equal((await b.poll()).cell.permitted.reset,false);
+});
+
+test("Lokale Wieland Start en stilstand op P001 · onderhoud draagt de bediening over aan productie",async t=>{
+  const loss=new AbortController(),lease=new AbortController();
+  const next={fixture:false,programControl:true,productionApproved:true,doorControl:false,sourceRevision:7,
+    exclusive:true,s0Ok:true,counter:42,stopImage:policy.stopImage,externalStartBlocked:true,
+    fr5Isolated:false,fr5Stopped:true,airIsolated:false,motionBlocked:false,cycleRunning:false};
+  let key,transfer,attached=0,commands=0,approved=false;
+  const external={allow:true,station(k){
+    key=k;
+    return {...k,signal:loss.signal,fixture:false,
+      read(){return approved?{...k,...next,checkedAt:performance.now()}:undefined;},
+      bindProgramRequest(f){transfer=f;return ()=>{transfer=undefined;};}};
+  }};
+  const b=await bench(t,false,external);
+  const session=createR37ProgramSession({scope:b.owner.programSource,
+    operation:()=>({...b.op.status(),programControl:b.owner.programControl(b.op.status())}),
+    attach:async holder=>{
+      assert.equal(holder.read().programState,1);
+      attached++;
+      return {cancel(){},finished:new Promise(()=>{})};
+    }});
+  assert.ok(session.bind());
+  const offer={session:key.session,fixture:false,revision:7,signal:lease.signal,revoke(){lease.abort();},
+    requestStart(){commands++;},read(){return {programState:1,motionPermit:false,toleranceDeg:0.02};}};
+  await assert.rejects(transfer(offer));
+  await b.choose("newStart");
+  const ready=await b.poll();
+  assert.ok(ready.tickets.length>0);
+  assert.equal(ready.cell.n9Operation.programControl,false);
+  approved=true;
+  b.bank.doReadback[0]=true;
+  await b.poll();
+  await assert.rejects(transfer(offer));
+  b.bank.doReadback[0]=false;
+  await b.poll();
+  await transfer(offer);
+  const automatic=await b.poll();
+  assert.equal(session.status().phase,"attached");
+  assert.ok(automatic.cell.n9Operation.productionBound);
+  assert.ok(automatic.cell.n9Operation.programControl);
+  assert.equal(automatic.tickets.length,0);
+  assert.equal(automatic.cell.permitted.access,false);
+  assert.equal(attached,1);
+  assert.equal(commands,0);
+  await assert.rejects(transfer(offer));
+  loss.abort();
+  assert.equal(b.owner.programControl(b.op.status()),false);
+  assert.equal(session.observe(),false);
+  assert.equal(commands,0);
 });

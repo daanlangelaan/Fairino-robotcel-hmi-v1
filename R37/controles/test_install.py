@@ -3,6 +3,7 @@ import importlib.util
 import os
 from pathlib import Path
 import tempfile
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -75,6 +76,23 @@ class Install(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Punttabel verschilt'):install.compare(lua,db)
         lua.write_bytes(b'wrong')
         with self.assertRaisesRegex(ValueError,'Lua verschilt'):install.compare(lua)
+
+    def test_extra_point_does_not_hide_changes(self):
+        base=install.ROOT/'HMI/hmi/r37-host'
+        ref=base/'point_table_R37_ALL_VM.db'
+        copy=self.stage/'export.db'
+        copy.write_bytes(ref.read_bytes())
+        db=sqlite3.connect(copy)
+        self.addCleanup(db.close)
+        db.execute("INSERT INTO points(name) VALUES ('extra')")
+        db.commit()
+        self.assertEqual(install.points_difference(ref,copy),([],{},1))
+        with self.assertRaisesRegex(ValueError,'Punttabel verschilt'):
+            install.compare(base/'dist/R37_AUTO.lua',copy)
+        db.execute("DELETE FROM points WHERE name='R37P001'")
+        db.execute("UPDATE points SET j1='changed' WHERE name='R37P002'")
+        db.commit()
+        self.assertEqual(install.points_difference(ref,copy),(['R37P001'],{'R37P002':['j1']},1))
 
     def test_parser(self):
         self.assertEqual(install.environment('FAIRINO_PROGRAM_NAME="R37_AUTO.lua"\n# skip\nM31_REMOTE_IO_PORT=502'),

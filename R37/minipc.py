@@ -13,6 +13,7 @@ import pwd
 import re
 import shutil
 import stat
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,41 @@ def stage(root, entries, dest):
     (dest/'.n9-diagnostics-only').write_text('74600eeb\n')
     dest.chmod(0o755)
 
+def points_difference(reference, exported):
+    """Report differences in an exported file. This never approves a live table."""
+    def rows(path):
+        url=Path(path).resolve().as_uri()+'?mode=ro&immutable=1'
+        conn=sqlite3.connect(url,uri=True,timeout=1)
+        try:
+            conn.execute('PRAGMA trusted_schema=OFF')
+            conn.execute('PRAGMA query_only=ON')
+            require(conn.execute("SELECT type FROM sqlite_master WHERE name='points'").fetchone()==('table',),
+                    'Geen puntentabel in deze database.')
+            cursor=conn.execute('SELECT * FROM points LIMIT 10001')
+            cols=[v[0] for v in cursor.description]
+            require('name' in cols and len(cols)==len(set(cols)),'Onbekende puntstructuur.')
+            result={}
+            for row in cursor:
+                item=dict(zip(cols,row))
+                name=item.pop('name')
+                require(isinstance(name,str) and name and name not in result and len(result)<10000,
+                        'Dubbele, ontbrekende of te veel punten in de export.')
+                result[name]=item
+            return result
+        finally:
+            conn.close()
+    expected,actual=rows(reference),rows(exported)
+    missing=sorted(expected.keys()-actual.keys())
+    extras=actual.keys()-expected.keys()
+    changed={k:sorted(f for f in expected[k].keys()|actual[k].keys() if
+                     f not in expected[k] or f not in actual[k] or expected[k][f]!=actual[k][f])
+             for k in sorted(expected.keys()&actual.keys()) if expected[k]!=actual[k]}
+    print('Referentiepunten gelijk ·',len(expected)-len(missing)-len(changed),'van',len(expected),
+          '· extra',len(extras),'· ontbreken',len(missing),'· gewijzigd',len(changed))
+    for k in missing:print(k,'· ontbreekt')
+    for k,fields in changed.items():print(k,'· afwijkende velden',ascii(', '.join(fields)))
+    return missing,changed,len(extras)
+
 def compare(program,table=None):
     """Compare local export files only, including exact newlines and binary data."""
     base=ROOT/'HMI/hmi/r37-host'
@@ -100,6 +136,10 @@ def compare(program,table=None):
         other=Path(path).read_bytes()
         actual=hashlib.sha256(other).hexdigest()
         print(kind,'· HMI',expected,'· export',actual)
+        if kind=='Punttabel' and data!=other:
+            try: points_difference(local,path)
+            except (sqlite3.Error,ValueError):
+                print('Geen vergelijkbare punten in deze export.')
         require(data==other,kind+' verschilt. De bestandsnaam alleen is onvoldoende.')
     match('Lua',program,base/'dist'/manifest['program'],manifest['bundleSha'])
     if table is not None:

@@ -32,7 +32,7 @@ Ontbreekt de stationsbron, dan blijven de gekoppelde functies voor deur en autom
 
 ## Een nieuwe export vergelijken
 
-Deze optionele opdracht leest lokale bestanden. Het tweede bestand mag je weglaten als er geen binaire uitvoer van de punttabel is. De vergelijking geeft dan ook aan dat alleen de Lua is gecontroleerd.
+Deze optionele opdracht leest lokale bestanden. Het tweede bestand mag je weglaten als er geen binaire uitvoer van de punttabel is. De vergelijking geeft dan ook aan dat alleen de Lua is gecontroleerd. Bij een afwijkend SQLite-bestand geeft de controle zo mogelijk apart aan welke punten of velden verschillen. De bestandsvergelijking blijft bij een verschil negatief.
 
 ```bash
 python3 -I minipc.py compare /pad/naar/R37_AUTO.lua /pad/naar/point_table_R37_ALL_VM.db

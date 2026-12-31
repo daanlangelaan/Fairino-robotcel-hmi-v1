@@ -2,7 +2,7 @@
 
 **3.7.1-minipc.2** · simulatieversie van de bestaande Linux-HMI. De HMI gebruikt nu dezelfde Lua als de FR5-export van 31 december. De update bevat een stationsdienst, diagnose per functie en een correctie in de terugkeer van onderhoud naar reset. Geen installatie of wijziging aan de robot.
 
-**[Installatie, controle en herstel](MINIPC.md)**
+**[Actueel testverslag](SIMULATIE.md)** · [Installatie, controle en herstel](MINIPC.md)
 
 Deur en productiestart gebruiken de afzonderlijke stationsbron. Alleen het toezichtvenster levert die gegevens niet. Controleer eerst de bestaande installatie. De hieronder beschreven simulatie en de uitslagen in de map simulatie horen bij de oorspronkelijke versie.
 
