@@ -98,7 +98,15 @@ export function localWielandOwner(options) {
     supervision.checkDisplay?.();
     power.observe();
     station?.sample();
-    if(active && !proof(active.req))active.lost=true;
+    if(active){
+      const p=proof(active.req),before=active.stopReference;
+      if(!p)active.lost=true;
+      // Loss of the reference never suppresses a Stop in progress.
+      if(before && (!p || p.operator!==before.operator || p.rest?.epoch!==before.rest.epoch ||
+         before.rest.q.some((v,i)=>Math.abs(v-p.rest.q[i])>0.02) ||
+         m.di?.[I.DI_AIR_PRESSURE_OK]!==true || stopProcessImage(m.doReadback)!==0))
+        active.stopReference=undefined;
+    }
   }
   function issue(s,starting=false) {
     const now=performance.now();
@@ -201,7 +209,11 @@ export function localWielandOwner(options) {
         return "Stop bevestigd. Bevestig de fysieke isolatie opnieuw via het lokale bedienvenster. Wacht op FR5-stilstand.";
       }
       const result=issue({...s,action:s.phase==="released"?"releaseStop":s.phase==="powered"?"newStart":"reset"},s.phase==="powered");
-      return typeof result==="string"?result:"";
+      if(typeof result==="string")return result;
+      if(s.phase==="released" && air?.engaged && !air.started && !s.processIssue &&
+         !s.processRevision && !s.supplyLost && !air.unresolved)
+        return "Bestaande vrijgave. Kies Wieland Stop. Na bevestiging controleert de HMI Toegang en Reset opnieuw.";
+      return "";
     },
     consume(req) {
       check(!active && Object.isFrozen(req) && req.session===session && available(req.action,req),
@@ -216,6 +228,9 @@ export function localWielandOwner(options) {
       check(current,"Uitgangsbeeld of toezicht gewijzigd");
       const attended=localAirProof(current,session,req.counter) || localDoor(req) || req.action==="reset" && !!air?.engaged;
       if(attended && req.action==="newStart")air.begin(current);
+      const stopReference=req.initialRelease===true && req.action==="releaseStop" &&
+        attended && !station?.reserved && (!station || station.orderPanel) &&
+        stopProcessImage(m?.doReadback)===0 ? air.stopReference(current,req.counter) : undefined;
       check(!seen.has(req.ticket),"Opdracht al gebruikt");
       seen.add(req.ticket);
       const record=new AbortController();
@@ -227,7 +242,7 @@ export function localWielandOwner(options) {
         invocation,checkedAt:performance.now()}) || !append("reserve")) {
         cancel();throw Error("Geen exclusieve registratie voor Wieland");
       }
-      active={req,append,record,operator:attended?current.operator:undefined};
+      active={req,append,record,stopReference,operator:attended?current.operator:undefined};
       const cap=Object.freeze({request:req,signal,current:()=>active?.req===req?proof(req):undefined});
       if(localDoor(req))accessClaims.add(cap);
       if(attended && action==="reset")resets.add(cap);
@@ -245,7 +260,7 @@ export function localWielandOwner(options) {
       a.record.abort();
       if(localDoor(req)){
         if(ok && result==="observed")openedBy=req.action==="access"?a.operator:undefined;
-      }else if(a.operator)air.finish(req.action,ok?result:"uncertain",a.operator);
+      }else if(a.operator)air.finish(req.action,ok?result:"uncertain",a.operator,a.stopReference,w?.s0Ok);
       if(!ok || result==="uncertain")cancel();
       return ok;
     }});

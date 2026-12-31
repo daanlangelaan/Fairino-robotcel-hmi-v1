@@ -1179,7 +1179,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.2-productie.3",
+    hmiRelease:"3.7.2-productie.4",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
@@ -1314,7 +1314,12 @@ async function createSnapshot() {
         n9Idle() && !robotStartupAction && !queryPaused && !n9End && !field.valves?.busy){
       const stage=n9Owner.orderPanel.view();
       sample.handoff=stage;
-      if(stage.issue && !sample.operations.ticket)sample.operations.message=stage.issue;
+      if(!sample.operations.ticket){
+        if(stage.issue)sample.operations.message=stage.issue;
+        if(op.guardedAir && !op.valveSession && sample.cell.permitted.releaseStop && op.processImage===0 &&
+           !op.processRevision && !op.supplyLost && op.phase==="released" && sample.cell.n9Operation.station)
+          sample.operations.message=sample.cell.n9Operation.station;
+      }
       if(stage.step==="next")sample.operations.message="Order gereed. Kies het nieuwe aantal en Volgende order.";
       if(production.completed && stage.step==="prepare")sample.operations.message="Onderhoud actief. Een nieuwe order is mogelijk.";
       if(finishedLocalOrder() && op.productionAir && sample.controller.programState===1)

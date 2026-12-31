@@ -92,6 +92,7 @@ export class N9FieldCommands {
   #supplyLost=false;
   #image=0;
   #imageRevision=0;
+  #initialRelease=false;
   #custodyRevision=0;
   #siteAir(){return localAirOwner(this.#authority) && this.#authority.airMode===true;}
   #transferred(){
@@ -310,7 +311,10 @@ export class N9FieldCommands {
         this.#phase="powered";
       else if((this.#authority?.powerOnly || this.#authority?.localWieland) && consistent("ei",m,w))this.#phase="ei";
       else if((this.#authority?.powerOnly || this.#authority?.localWieland) && consistent("powered",m,w))this.#phase="powered";
-      else if(this.#authority?.localWieland && consistent("released",m,w,false,false,this.#localStop("released")))this.#phase="released";
+      else if(this.#authority?.localWieland && consistent("released",m,w,false,false,this.#localStop("released"))){
+        this.#phase="released";
+        this.#initialRelease=true;
+      }
       else if(!consistent("cold",m,w)) return;
       this.#count=w.eventCounter;
       if(this.#localStop())this.#noticeAir(m);
@@ -406,7 +410,13 @@ export class N9FieldCommands {
     this.#pending=undefined;
     this.#busy=true;
     const {client,gateway,readM31,readWieland,expectedMac,restart}=this.#io;
+    // Only the first Stop from a release seen on startup can use this.
+    // No browser input, prior Start, retained output or old latch can select it.
+    const firstStop=this.#initialRelease && action==="releaseStop" && this.#siteAir() &&
+      !this.#supplyLost && this.#image===0 && this.#imageRevision===0;
+    this.#initialRelease=false;
     const request=Object.freeze({session:this.#session,action,ticket,phase:source,counter,
+      ...(firstStop?{initialRelease:true}:{}),
       ...(this.#tracksImage() && action==="releaseStop" ? {processImage:this.#image}:{})});
     let cap, receipt, outcome="blocked", failure, step="initial";
     try {

@@ -1,6 +1,14 @@
 export const BATCH_MIN = 1;
 export const BATCH_MAX = 250;
 
+// Local prepare/next bind a quantity on the server. An old wheel position
+// must not survive the transition, or a new order inherit a locked value.
+export function preparedQuantity(handoff) {
+  const n=handoff?.target;
+  if(!["run","permit",undefined].includes(handoff?.step))return;
+  if(Number.isInteger(n) && n>=BATCH_MIN && n<=BATCH_MAX)return n;
+}
+
 export function normalizeBatchTarget(value, fallback = BATCH_MIN) {
   const numeric = Number(value);
   const safeFallback = Number.isFinite(Number(fallback)) ? Number(fallback) : BATCH_MIN;

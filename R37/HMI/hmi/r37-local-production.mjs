@@ -61,10 +61,15 @@ export function localProduction(key,signal,transport,site,download,pair){
   function before(operator){
     const v=inputs(operator),{w,m,r}=v;
     const c=site.controller();
-    check(site.canTransfer(w.eventCounter)===true && r.programState===1 && c?.fr5Stopped &&
-      c.cycleRunning===false && verifiedRest(c.rest) && !c.rest.stop && origin(c.rest.q) &&
-      !r.mb.otherRequest && !r.mb.requested && !r.mb.running && !r.mb.glue,
-      "Eerst Wieland Start in deze onderhoudssessie en gestopte FR5 op R37P001");
+    check(r.programState===1 && c?.fr5Stopped && c.cycleRunning===false,
+      "Order voorbereiden wacht op gestopte FR5 en einde cyclus.");
+    check(verifiedRest(c.rest) && !c.rest.stop,
+      "Geen actuele stilstandsmeting in handmodus met aandrijvingen uit en vrijgegeven SI.");
+    check(origin(c.rest.q),"FR5 staat buiten de startpositie R37P001.");
+    check(!r.mb.otherRequest && !r.mb.requested && !r.mb.running && !r.mb.glue,
+      "Vorige aanvraag, cyclus of lijmopdracht nog actief.");
+    check(site.canTransfer(w.eventCounter)===true,
+      "Overdracht wacht op de lokale Wieland Start en afronding van de handbediening.");
     const problems=productionInputs(m.di);
     check(!problems.length,problems[0]);
     return v;
@@ -102,13 +107,18 @@ export function localProduction(key,signal,transport,site,download,pair){
   }
   function ready(){
     const {r,m,device}=live(),h=device.host,f=h?.lastFrame,b=r.mb;
-    check(r.programState===2 && h?.current && h.phase==="serving" && f?.accepted && f.mode===0 &&
-      f.drives===1 && f.stopped && f.queue===0 && !f.fault && f.si0===0 && f.si1===0 &&
-      f.tool===0 && f.work===0 && fresh(f.at,f.maxAgeMs) && origin(f.joints),
-      "Wacht op de aangesloten R37_AUTO in AUTO, stil op R37P001 met aandrijving aan");
-    check(b.target===order.target && b.echo===order.target && b.state===30 && b.comms &&
-      !b.running && !b.complete && !b.otherRequest && !b.requested && !b.glue &&
-      b.count===0 && b.done===0,"Controleer aantal "+order.target+". Kies Instellen als het afwijkt en wacht op bevestiging door de FR5.");
+    check(r.programState===2 && h?.current && h.phase==="serving" && f?.accepted && fresh(f.at,f.maxAgeMs),
+      "Wacht op een actuele verbinding met de gestarte R37_AUTO.");
+    check(f.mode===0 && f.drives===1,"FR5 meldt geen AUTO met aandrijvingen aan.");
+    check(!f.fault && f.si0===0 && f.si1===0,"Controleer FR5-storing en beide SI-signalen.");
+    check(f.stopped && f.queue===0,"Wacht op stilstand met lege FR5-wachtrij.");
+    check(f.tool===0 && f.work===0,"FR5 verwacht gereedschap 0 en werkstuk 0.");
+    check(origin(f.joints),"FR5 staat buiten de startpositie R37P001.");
+    check(b.target===order.target && b.echo===order.target,
+      "Controleer aantal "+order.target+". Kies Instellen als het afwijkt en wacht op bevestiging door de FR5.");
+    check(b.state===30 && b.comms,"Wacht op Lua-status 30 en communicatiebevestiging.");
+    check(!b.running && !b.complete && !b.otherRequest && !b.requested && !b.glue &&
+      b.count===0 && b.done===0,"Controleer vorige opdracht, cyclus, lijm en beide producttellers.");
     const issues=productionInputs(m.di);
     check(!issues.length,issues[0]);
     return true;

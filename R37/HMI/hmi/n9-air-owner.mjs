@@ -100,10 +100,11 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
       if(!inFlight || inFlight.r!==r){broken=true;return false;}
       const {record,append}=inFlight;
       inFlight=undefined;
-      const outcome=result==="readback"?"observed":result==="refused"?"blocked":"uncertain";
+      const expired=result==="expiredBeforeSend";
+      const outcome=result==="readback"?"observed":result==="refused" || expired?"blocked":"uncertain";
       const ok=append("settle",{result:outcome});
       record.abort();
-      if(!ok || outcome!=="observed" || outstanding())broken=true;
+      if(!ok || (!expired && outcome!=="observed") || outstanding())broken=true;
       return ok;
     }
   });
@@ -152,13 +153,29 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
     get engaged(){return started || ended || local(supervision());},
     withdraw(){if(!ended && (started || inFlight || custody))broken=true;},
     begin(p){custody=p.operator;reference=p.rest;},
-    finish(action,result,operator) {
+    // A reference for a newly witnessed Stop only. No Start, valve
+    // ownership or order transfer is inferred from an existing release.
+    stopReference(p,counter){
+      if(cycle || started || ended || broken || custody || reference || stoppedBy || inFlight ||
+         transferred || returning || outstanding() || !localAirProof(p,session,counter) ||
+         p.rest.stop!==false || checkState()?.eventCounter!==counter)return;
+      return p;
+    },
+    finish(action,result,operator,beforeStop,s0Ok) {
       if(result!=="observed") {broken=true;return;}
       if(action==="reset"){
         ended=false;
         custody=reference=stoppedBy=undefined;
       }
       if(action==="newStart"){started=true;returning=false;cycle++;}
-      if(action==="releaseStop"){ended=true;started=false;stoppedBy=operator;}
+      if(action==="releaseStop"){
+        ended=true;started=false;stoppedBy=operator;
+        if(beforeStop && !broken && !cycle && !custody && beforeStop.operator===operator){
+          custody=operator;
+          reference=beforeStop.rest;
+          // Require a continuous measured standstill across the exchange.
+          if(s0Ok!==true || !afterStop(beforeStop.counter,s0Ok))broken=true;
+        }
+      }
     }});
 }

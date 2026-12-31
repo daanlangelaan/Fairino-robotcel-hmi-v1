@@ -152,7 +152,7 @@ import {productionRequest} from "../HMI/hmi/r37-production.mjs";
 // controller I/O, physical cabinet and the wire peer are simulated.
 test("Eén lokaal toezicht · vier orders, Stop, deur, reset, nieuwe Start, vijfde order en verlies van toezicht",
   {timeout:30000},async t=>{
-  const s=model(),b=await bench(t,false,s),scope=b.owner.programSource;
+  const s=model(),b=await bench(t,true,s),scope=b.owner.programSource;
   const op=()=>({...b.op.status(),programControl:b.owner.programControl(b.op.status())});
   const orders=productionRequest(()=>b.owner.productionLease);
   const session=createR37ProgramSession({scope,operation:op,attach:async owner=>{
@@ -165,6 +165,13 @@ test("Eén lokaal toezicht · vier orders, Stop, deur, reset, nieuwe Start, vijf
     return h;
   }});
   assert.ok(session.bind());
+  assert.equal((await b.poll()).tickets.length,0);
+  assert(!s.panel.view().step);
+  await b.choose("releaseStop");
+  assert((await b.poll()).cell.permitted.reset);
+  assert(!s.panel.view().step);
+  await b.choose("reset");
+  assert(!s.panel.view().step);
   await b.choose("newStart");
   await b.poll();
   const ids=new Set(),yes=()=>true;

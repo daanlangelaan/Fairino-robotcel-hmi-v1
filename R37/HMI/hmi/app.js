@@ -12,6 +12,7 @@ import {
   BATCH_MIN,
   batchRowHeightFromElement,
   batchValueFromScroll,
+  preparedQuantity,
   normalizeBatchTarget,
 } from "./batch-selector.mjs";
 
@@ -80,7 +81,8 @@ function handoffChoice(){
   if(!hasSnapshot || !snapshot.connected || !v?.ticket || !labels[v.step] || settingBatch ||
       startRequestPending || robotActionPending || !validTarget(batchWheelValue) ||
       getDiscrete("CELL_RUNNING") || getDiscrete("CELL_FAULT_ACTIVE"))return;
-  if(v.step==="permit" && (snapshot.product?.confirmed!==v.target || v.target!==batchWheelValue))return;
+  if(v.target!==undefined && v.target!==batchWheelValue)return;
+  if(v.step==="permit" && snapshot.product?.confirmed!==v.target)return;
   return {step:v.step,ticket:v.ticket,target:v.target??batchWheelValue};
 }
 handoffBtn.addEventListener("click",event=>{
@@ -406,6 +408,10 @@ function statusText() {
       running:"Productie actief",stopping:"Stop na cyclus",ending:"Eindmeting",cycleStopped:"Cyclus gestopt",
       complete:"Order gereed",uncertain:"Onbevestigde productie",unconfirmed:"Onbevestigde cyclusstop"}[phase];
     if(label)return [label,message];
+    if(phase==="unavailable" && snapshot.cell?.n9Operation?.phase==="released" && message){
+      const step=snapshot.handoff?.step;
+      return [step && labels[step] || "Productie wacht",message];
+    }
   }
   if (!snapshot?.cell?.motionReleased) return ["Productiestart geblokkeerd", document.querySelector("#cellHint").textContent];
   if (snapshot?.controller?.programMatches === false) {
@@ -480,7 +486,18 @@ function renderStatus() {
   if (preparing) els.batchDone.textContent = "—";
   els.batchTargetView.textContent = batchUnknown ? "—" : String(currentBatchTarget);
   els.batchWheel.closest(".batch-controls").hidden = (batchUnknown && !drafting) || Boolean(snapshot.r2?.fixed);
-  if (nextProfile===r37Program) {
+  const boundQuantity=nextProfile===automaticProgram ? preparedQuantity(snapshot.handoff) : undefined;
+  if(nextProfile===automaticProgram){
+    els.batchWheel.inert=boundQuantity!==undefined;
+    els.batchWheel.setAttribute("aria-label",boundQuantity===undefined ?
+      "Batch aantal, 1 tot en met 250" : "Voorbereide order van "+boundQuantity+" stuks");
+  }
+  if(boundQuantity!==undefined){
+    closeBatchKeypad();
+    batchWheelPointer=null;
+    batchTargetEditing=false;
+    setBatchWheelValue(boundQuantity,{behavior:"instant"});
+  } else if (nextProfile===r37Program) {
     setBatchWheelValue(1,{behavior:"instant"});
     els.batchTargetView.textContent= !batchUnknown && snapshot.product.confirmed==="F1V1" &&
       snapshot.product.targetEcho===1 ? "1" : "—";
@@ -625,7 +642,9 @@ function renderStatus() {
       product.confirmed ? "Aantal bevestigd "+product.confirmed+" · " : "Aantal nog niet bevestigd · ";
     const elapsed=snapshot.controller?.r37Host?.elapsedMs;
     const windowText=Number.isFinite(elapsed)?"Verbonden · "+Math.floor(elapsed/1000)+" s · ":"";
-    productFeedback.textContent=windowText+"Lua kiest op voorraad · "+summary+(order?.message || "Geen actuele productiebediening.")
+    const planned=boundQuantity!==undefined && product.confirmed!==boundQuantity ?
+      "Voorbereid "+boundQuantity+" · " : "";
+    productFeedback.textContent=windowText+"Lua kiest op voorraad · "+planned+summary+(order?.message || "Geen actuele productiebediening.")
       +(product.identity?.message?" · "+product.identity.message:"")
       +(snapshot.operations?.inputs?.length?" · "+snapshot.operations.inputs.join(" · "):"");
     const start=snapshot.operations;
@@ -1370,7 +1389,7 @@ els.batchWheel.addEventListener("wheel", () => {
 }, { passive: true });
 
 els.batchWheel.addEventListener("scroll", () => {
-  if(draftProfile===r37Program) return;
+  if(els.batchWheel.inert || draftProfile===r37Program) return;
   const value = batchValueFromScroll(els.batchWheel.scrollTop, batchWheelRowHeight);
   if (value !== batchWheelValue) {
     batchWheelValue = value;

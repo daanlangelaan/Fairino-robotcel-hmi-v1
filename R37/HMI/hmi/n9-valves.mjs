@@ -181,14 +181,25 @@ export function valveService(op,owner) {
     clear();
     const revision=epoch;
     writing=true;
-    let sent=false,claimed=false,ok=false;
+    let sent=false,claimed=false,ok=false,expiredBeforeSend=false;
     const record=Object.freeze({id,value,ticket:offer.ticket,session,counter:initial.counter});
+    function checkChoice(m,w){
+      const now=stamp(m,w);
+      // A stale gesture still fails. Only an expiry or a filter-stock
+      // change before FC05 may leave the attended session intact.
+      if(same(offer.source,now) && performance.now()<offer.expires)return;
+      expiredBeforeSend=site && !sent && now.length===offer.source.length &&
+        now.every((v,k)=>v===offer.source[k] || (k>=1+I.DI_FILTER_DISPENSER_1_PRESENT &&
+          k<=1+I.DI_FILTER_DISPENSER_6_PRESENT && typeof v==="boolean"));
+      check(false,expiredBeforeSend?"Keuze verlopen vóór verzending. Geen uitgang gewijzigd. Kies opnieuw.":
+        "Toezicht, sessie of ingang gewijzigd.");
+    }
     const guard=()=>{
       const {m31,wieland}=io.status();
-      check(!failed && epoch===revision && attached() && performance.now()<offer.expires &&
-        valid(m31,wieland) && same(offer.source,stamp(m31,wieland)) &&
+      check(!failed && epoch===revision && attached() && valid(m31,wieland) &&
         client.socket===initial.m && gateway.socket===initial.w &&
         !initial.m.destroyed && !initial.w.destroyed, "Toezicht, sessie of ingang gewijzigd.");
+      checkChoice(m31,wieland);
     };
     try{
       guard();
@@ -207,9 +218,10 @@ export function valveService(op,owner) {
         check(mode===0,"Niveaumodus van het ventiel niet bevestigd.");
         const actual=await readM31(request,expectedMac);
         guard();
-        check(recent(f.checkedAt) && recent(at) && same(offer.source,stamp(actual,w)) &&
+        check(recent(f.checkedAt) && recent(at) &&
           !reason(id,actual) && actual.doReadback[port]!==value,
           "Ventielstand gewijzigd.");
+        checkChoice(actual,w);
         sent=true;
         await writeSingle(request,5,port,value?0xff00:0);
         const result=await readM31(request,expectedMac);
@@ -237,11 +249,12 @@ export function valveService(op,owner) {
       check(!failed,failed);
       ok=true;
     } catch(e) {
-      fail(sent?"Uitgang mogelijk gewijzigd. Geen herhaling. Controleer de werkelijke stand.":e.message);
+      if(expiredBeforeSend && !sent && !failed){clear();last=e.message;}
+      else fail(sent?"Uitgang mogelijk gewijzigd. Geen herhaling. Controleer de werkelijke stand.":e.message);
       throw e;
     } finally {
       writing=false;
-      if(claimed && scope.finish(record,ok?"readback":sent?"uncertain":"refused")!==true){
+      if(claimed && scope.finish(record,ok?"readback":sent?"uncertain":expiredBeforeSend?"expiredBeforeSend":"refused")!==true){
         fail("Registratie van de opdracht mislukt.");check(false,failed);
       }
     }

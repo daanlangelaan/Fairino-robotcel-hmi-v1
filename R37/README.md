@@ -1,6 +1,8 @@
 # FAIRINO FR5 · R37 / Wieland N9 · mini-pc
 
-**3.7.2-productie.3** bevat de bestaande productie-HMI en een **nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua)**. De Lua is identiek aan die in 3.7.2-productie.1. Vanaf die versie hoef je alleen de HMI bij te werken als de controllerbestanden overeenkomen. Vanaf een oudere versie horen HMI en Lua bij elkaar. Deze kandidaat is in simulatie beproefd. De mini-pc en de FR5 zijn niet gewijzigd.
+**3.7.2-productie.4** werkt de bestaande productie-HMI bij. De [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua) is gelijk aan productie.1, .2 en .3. Controleer bij een oudere installatie de bijbehorende Lua en puntentabel. Deze kandidaat is in simulatie beproefd. De mini-pc en de FR5 zijn niet gewijzigd.
+
+[Beoordeling per knop](KNOPPEN.md) · Een al actieve SI/ACT bij opstarten hoeft na een nieuw bevestigde Wieland Stop niet meer te leiden tot ontbrekende toegang en reset. Een vervallen ventielkeuze door uitsluitend gewijzigde filtervoorraad vóór verzending vergrendelt de rest van de sessie niet meer. Het aantalwiel volgt de voorbereide order.
 
 **[Bediening, installatie en herstel](MINIPC.md)** · [Testverslag](SIMULATIE.md) · [Overdracht aan de FR5](HMI/hmi/r37-local-production.mjs)
 

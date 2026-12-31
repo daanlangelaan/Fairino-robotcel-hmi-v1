@@ -214,3 +214,153 @@ test("Een vervangend toezichtvenster erft de deurvraag na Stop niet",async t=>{
   await assert.rejects(b.op.issue("access",old,()=>true));
   assert.equal(b.writes.length,3);
 });
+
+test("Ingelezen vrijgave · expliciete Stop, opvragen en intrekken toegang, Reset en afzonderlijke Start",async t=>{
+  const b=await bench(t,true),view=await (await import("./paneel-model.mjs")).paneel(t);
+  const old=await b.poll();
+  assert.equal(old.tickets.length,0);
+  assert.deepEqual(Object.keys(old.cell.n9Operation.offers),["releaseStop"]);
+  view(old.cell,"releaseStop",true);
+  await b.choose("releaseStop");
+  const held=await b.poll();
+  assert.deepEqual(b.writes,[[16,2099,1],[16,2099,0]]);
+  assert.equal(held.cell.n9Operation.phase,"held");
+  assert.equal(b.owner.airCycle,0);
+  assert.equal(held.tickets.length,0);
+  view(held.cell,"access",true);
+  view(held.cell,"reset",true);
+  assert.equal((await b.choose("access")).route,"attendedStop");
+  const open=await b.poll();
+  view(open.cell,"lock",true);
+  assert(!open.cell.permitted.reset);
+  await b.choose("lock");
+  await b.choose("reset");
+  const reset=await b.poll();
+  assert.equal(reset.tickets.length,0);
+  assert.equal(b.owner.airCycle,0);
+  view(reset.cell,"newStart",true);
+  await b.choose("newStart");
+  assert.equal((await b.poll()).tickets.length,4);
+  assert.equal(b.owner.airCycle,1);
+  assert.deepEqual(b.writes.slice(2),[[5,10,65280],[5,10,0],[6,13513,1],[6,13511,1]]);
+});
+
+for(const lost of ["uitgang gezien","toevoer weg","andere bediener","FR5-meting weg"]){
+  test("Ingelezen vrijgave · geen toegang of Reset na "+lost,async t=>{
+    const b=await bench(t,true);
+    if(lost==="uitgang gezien")b.bank.doReadback[0]=true;
+    if(lost==="toevoer weg")b.bank.di[11]=false;
+    await b.poll();
+    b.bank.doReadback[0]=false;b.bank.di[11]=true;
+    await b.choose("releaseStop");
+    if(lost==="andere bediener")b.fresh();
+    if(lost==="FR5-meting weg"){b.loseHandFrames();b.handFrames();}
+    const held=await b.poll();
+    assert(!held.cell.permitted.access && !held.cell.permitted.reset);
+    assert.equal(held.tickets.length,0);
+    assert.deepEqual(b.writes,[[16,2099,1],[16,2099,0]]);
+  });
+}
+
+for(const stock of [true,false]){
+  test((stock?"Voorraadwissel":"Onverwachte uitgang")+" vóór verzending van een ventielkeuze",async t=>{
+    const b=await bench(t);
+    await b.choose("newStart");
+    const pick=({air})=>({id:"gripper",value:true,
+      ticket:air.items.find(i=>i.id==="gripper").actions.find(a=>a.value).ticket});
+    const old=pick(await b.poll());
+    if(stock)b.bank.di[16]=false;
+    else b.bank.doReadback[0]=true;
+    await assert.rejects(b.valves.issue(old,()=>true));
+    assert.deepEqual(b.writes,[[6,13511,1]]);
+    await assert.rejects(b.valves.issue(old,()=>true));
+    b.bank.doReadback[0]=false;
+    const refreshed=await b.poll();
+    if(!stock){
+      assert.equal(refreshed.tickets.length,0);
+      assert(refreshed.air.uncertain);
+      return;
+    }
+    assert.equal(refreshed.air.uncertain,false);
+    assert.equal(refreshed.tickets.length,4,refreshed.air.reason);
+    const next=pick(refreshed);
+    assert.notEqual(next.ticket,old.ticket);
+    await b.valves.issue(next,()=>true);
+    assert.deepEqual(b.writes,[[6,13511,1],[5,0,65280]]);
+  });
+}
+
+test("Tien ventielrichtingen · per klik één DO, wachten op beide metingen, onderlinge vergrendeling",async t=>{
+  const b=await bench(t);
+  await b.choose("newStart");
+  const act=async(id,value,port,low,high)=>{
+    const {air}=await b.poll(),item=air.items.find(i=>i.id===id);
+    const option=item.actions.find(a=>a.value===value);
+    assert.ok(option.ticket,id+" · "+option.reason);
+    assert(!item.actions.find(a=>a.value!==value).ticket);
+    const n=b.writes.length;
+    await b.valves.issue({ticket:option.ticket,id,value},()=>true);
+    assert.deepEqual(b.writes.slice(n),[[5,port-1,value?65280:0]]);
+    if(low){
+      assert.equal((await b.poll()).tickets.length,0);
+      b.bank.di[low-1]=!value;
+      b.bank.di[high-1]=value;
+      assert.equal((await b.poll()).tickets.length,0);
+    }
+    const now=await b.poll();
+    assert(!now.air.uncertain);
+    return now.air.items.filter(i=>i.actions.some(a=>a.ticket)).map(i=>i.id).sort();
+  };
+  assert.deepEqual(await act("gripper",true,1),["gripper"]);
+  await act("gripper",false,1);
+  assert.deepEqual(await act("gate1",true,7,11,10),["gate1"]);
+  await act("gate1",false,7,11,10);
+  assert.deepEqual(await act("gate2",true,3,15,14),["gate2"]);
+  await act("gate2",false,3,15,14);
+  assert.deepEqual(await act("clamp",true,2,6,7),["clamp","press"]);
+  assert.deepEqual(await act("press",true,6,8,9),["press"]);
+  await act("press",false,6,8,9);
+  assert.deepEqual(await act("clamp",false,2,6,7),["clamp","gate1","gate2","gripper"]);
+  assert.equal(b.writes.length,11);
+});
+
+test("Een ontbrekend schuifsignaal blokkeert alleen de eigen schuif, ontbrekende persstand alle richtingen",async t=>{
+  const b=await bench(t);
+  await b.choose("newStart");
+  for(const [di,blocked] of [[11,"gate1"],[15,"gate2"]]){
+    b.bank.di[di-1]=false;
+    const r=await b.poll();
+    assert.equal(r.tickets.length,3);
+    assert(!r.air.items.find(i=>i.id===blocked).actions.some(a=>a.ticket));
+    b.bank.di[di-1]=true;
+  }
+  b.bank.di[7]=false;
+  assert.equal((await b.poll()).tickets.length,0);
+  assert.equal(b.writes.length,1);
+});
+
+test("Aantal volgt voorbereide order tot een nieuw aantal kan worden gekozen",async()=>{
+  const {preparedQuantity}=await import("../HMI/hmi/batch-selector.mjs");
+  for(const step of ["run","permit",undefined]){
+    for(const target of [1,37,250])assert.equal(preparedQuantity({step,target}),target);
+    for(const target of [0,null,"2",1.3,251])assert.equal(preparedQuantity({step,target}),undefined);
+  }
+  for(const step of ["prepare","next"])assert.equal(preparedQuantity({step,target:37}),undefined);
+  assert.equal(preparedQuantity(undefined),undefined);
+});
+
+test("Een ontbrekend FC05-antwoord na verzending blijft onzeker en wordt niet herhaald",async t=>{
+  const b=await bench(t);
+  await b.choose("newStart");
+  const {air}=await b.poll(),id="gripper";
+  const ticket=air.items.find(i=>i.id===id).actions.find(a=>a.value).ticket;
+  b.bank.loseReply=true;
+  const body={ticket,id,value:true};
+  await assert.rejects(b.valves.issue(body,()=>true));
+  b.bank.loseReply=false;
+  await assert.rejects(b.valves.issue(body,()=>true));
+  const result=await b.poll();
+  assert.equal(result.tickets.length,0);
+  assert(result.air.uncertain);
+  assert.deepEqual(b.writes,[[6,13511,1],[5,0,65280]]);
+});

@@ -47,7 +47,11 @@ async function bench(t,already=false,external){
   let consoleSession=enclosedConsole(cfg,key);
   const supervision=Object.assign(()=>dry || consoleSession.read(),{airInput:true,onWithdrawal:f=>withdraw=f});
   if(external?.local)supervision.productionOperator=()=>external.maintenance?undefined:supervision();
+  let previousTick;
   function tick(){
+    const at=performance.now();
+    if(at-previousTick>=250)t.diagnostic("Onderbreking in gesimuleerde FR5-frames · "+Math.round(at-previousTick)+" ms");
+    previousTick=at;
     if(!dry)consoleSession.accept({...key,type:seq?"present":"closedPresence",sequence:++seq,
       at:Number(process.hrtime.bigint())/1e6,stopImage:cfg.stopImage,supervising:true,exclusive:true,
       areaClear:true,otherControlsExcluded:true});
@@ -65,7 +69,9 @@ async function bench(t,already=false,external){
   t.after(()=>clearInterval(timer));
   const owner=localWielandOwner({cfg,supervision,invocation,directory,current:()=>true,pauseQueries(){throw Error()},
     transport:external?.transport,productionRuntime:external?.runtime,
-    station:external?.station,canTransfer:counter=>external?.allow===true && counter===42 && active && !held,
+    station:external?.station,canTransfer:counter=>external?.allow===true && counter===42 && active && !held &&
+      owner.airStarted && op.status().valveSession===true && op.status().guardedAir===true &&
+      !op.status().supplyLost && !op.status().busy && !valves.busy,
     checkStart:async()=>{},readStopped:async()=>{tick();return {...stamp(),programState:1,mainCode:0,subCode:0,frames:pair};},
     controller:()=>({fr5Stopped:true,cycleRunning:false,rest:frames.read()})});
   t.after(()=>owner.cancel());
@@ -82,19 +88,25 @@ async function bench(t,already=false,external){
         if(a===12500+i)return words([1000]);
         if(a===13500+i)return words([Number(pulse?.channel===i)]);
       }
-      if([13000,13010,13510].includes(a))return words([0]);
+      if([13000,13001,13002,13005,13006,13010,13510].includes(a))return words([0]);
     }
     if(code===1)return bits(code,bank.doReadback);
     if(code===2)return bits(code,bank.di);
     if(code===6 && [13511,13513].includes(a) && v===1 && !pulse){
       pulse={channel:a-13500,at:performance.now()};bank.doReadback[pulse.channel]=true;
-    }else if(code===5 && a===0)bank.doReadback[0]=v!==0;
+    }else if(code===5 && [0,1,2,5,6].includes(a)){
+      assert(active && !held && !line && bank.doReadback[15]);
+      assert(v===0 || v===65280);
+      bank.doReadback[a]=v!==0;
+    }
     else if(code===5 && a===10){
       assert.ok(held && !line && !active && bank.doReadback[15]);
       bank.doReadback[10]=v!==0;door.at=performance.now();
     }
     else assert.fail("Onverwachte M31-opdracht "+[code,a,v]);
-    writes.push([code,a,v]);return Buffer.from(pdu);
+    writes.push([code,a,v]);
+    if(bank.loseReply && code===5)throw Error("Antwoord op FC05 weg");
+    return Buffer.from(pdu);
   });
   const gateway=clientFor((code,a,v,pdu)=>{
     if(code===16 && a===2099){
@@ -129,7 +141,13 @@ async function bench(t,already=false,external){
   async function choose(action){
     const {cell}=await poll();
     assert(cell.permitted[action],action+" · "+JSON.stringify(cell.n9Operation));
-    return op.issue(action,cell.n9Operation.offers[action].ticket,()=>true);
+    try{return await op.issue(action,cell.n9Operation.offers[action].ticket,()=>true);}
+    catch(e){
+      const now=performance.now(),rest=frames.read();
+      t.diagnostic(JSON.stringify({action,phase:op.status().phase,frameAge:rest?now-rest.at:null,
+        epoch:rest?.epoch,sinceTick:now-previousTick,console:owner.consoleStatus(),writes}));
+      throw e;
+    }
   }
   return {poll,choose,bank,writes,owner,op,valves,door,
     loseHandFrames(){frames.lost();},

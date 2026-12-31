@@ -1,5 +1,7 @@
 # Welke controle houdt een opdracht tegen?
 
+[Beoordeling per knop in productie.4](KNOPPEN.md) beschrijft de herstelroute bij een bestaande vrijgave, de ventielkeuzes en de aantalselectie.
+
 Lees de versie onder [HMI/hmi](HMI/hmi). De vraag per grijze knop is of de interface de actie verbergt, de server geen keuze aanbiedt, de lokale bron ontbreekt of de verwachte terugmelding uitblijft. Hieronder staan de beslispunten van deze installatiekandidaat. Bij de fysieke cel kan de oorzaak pas worden bepaald met de daar draaiende versie en de gelijktijdige status.
 
 ## Volg één bediening door de code

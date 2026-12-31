@@ -1,6 +1,6 @@
 # R37 op de mini-pc en de FR5
 
-**3.7.2-productie.3 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** Kom je van 3.7.2-productie.1 of 3.7.2-productie.2 en staat de bijbehorende Lua al op de FR5, dan volstaat na controle van de bestanden de HMI-update. De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
+**3.7.2-productie.4 bevat een HMI-update. De [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua) is ongewijzigd.** Kom je van 3.7.2-productie.1, .2 of .3 en staat de bijbehorende Lua al op de FR5, dan volstaat na controle van de bestanden de HMI-update. De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
 
 Deze combinatie is in simulatie getest. Er is niets op de cel geïnstalleerd. De installer wisselt alleen de HMI. Hij uploadt geen Lua, verandert de bestaande puntentabel niet en wijzigt geen Wieland-programma.
 
@@ -62,7 +62,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.3, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.4, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -75,6 +75,10 @@ sudo /usr/bin/dash /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
 ```
 
 Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die uitsluitend als de beschreven toestand ter plaatse klopt. DI12 zit vóór V1. Een gemeten hoge SI/ACT bij het starten van de HMI geeft geen bestaande ventielsessie terug. De onderhoudsbediening hoort bij de in dezelfde sessie bevestigde Wieland Start. Het sluiten van het venster is geen stopopdracht.
+
+**Bestaande vrijgave bij het openen van de HMI.** De nieuwe versie kan bij een afzonderlijk gekozen en volledig bevestigde Wieland Stop vastleggen wie toezicht houdt en op welke asstand de FR5 stilstaat. De HMI doet dit alleen bij doorlopende bewaking en vrije procesuitgangen. Toegang en Reset worden daarna afzonderlijk beoordeeld. Een eventueel geopende deur moet eerst weer vergrendeld zijn. Voor de handbediening blijft na Reset een aparte nieuwe Wieland Start vereist. Een bij opstarten al vergrendelde Stop valt buiten deze wijziging.
+
+**Vervallen ventielkeuze.** Als de HMI vóór verzending alleen een verlopen keuze of een wisseling van de filtervoorraad op DI17–22 vaststelt, verstuurt ze niets. Bij actuele, geldige terugmeldingen kan de bediener opnieuw kiezen. Een ontbrekend antwoord na verzending blijft een onbevestigde opdracht. De HMI herhaalt geen van beide automatisch. Zie [beoordeling per knop](KNOPPEN.md).
 
 ### Productie onder lokaal toezicht
 
@@ -94,6 +98,10 @@ Na de lokale aanmelding gebruik je de bestaande bedienpagina. Houd het toezichtv
 4. Controleer het aantal in de HMI. Kies **Instellen** als het afwijkt. De HMI vergelijkt HR100 met IR103 en volgt HR101 en IR105. Een bevestigd aantal hoeft niet opnieuw geschreven te worden.
 5. Bevestig **Order vrijgeven** voor deze order. **Start productie** en de bijbehorende bevestiging vragen de order via CO100 aan. De HMI controleert hoog en laag op dezelfde Modbus-verbinding en wacht op nieuwe terugmeldingen van de cyclus. Bij een onbevestigde opdracht volgt geen herhaling. Controleer dan de fysieke toestand en de werkelijke CO100-stand.
 6. De HMI toont de verstreken verbindingstijd. **Stop na cyclus** is een aparte procesopdracht. Het sluiten van het venster is geen stopopdracht.
+
+**Bestaande vrijgave bij het openen van de HMI.** De nieuwe versie kan bij een afzonderlijk gekozen en volledig bevestigde Wieland Stop vastleggen wie toezicht houdt en op welke asstand de FR5 stilstaat. De HMI doet dit alleen bij doorlopende bewaking en vrije procesuitgangen. Toegang en Reset worden daarna afzonderlijk beoordeeld. Een eventueel geopende deur moet eerst weer vergrendeld zijn. Voor de handbediening blijft na Reset een aparte nieuwe Wieland Start vereist. Een bij opstarten al vergrendelde Stop valt buiten deze wijziging.
+
+**Vervallen ventielkeuze.** Als de HMI vóór verzending alleen een verlopen keuze of een wisseling van de filtervoorraad op DI17–22 vaststelt, verstuurt ze niets. Bij actuele, geldige terugmeldingen kan de bediener opnieuw kiezen. Een ontbrekend antwoord na verzending blijft een onbevestigde opdracht. De HMI herhaalt geen van beide automatisch. Zie [beoordeling per knop](KNOPPEN.md).
 
 ### Volgende order met dezelfde aanmelding
 
@@ -116,7 +124,7 @@ De lokale koppeling gebruikt de bestaande referentie voor P001, een tolerantie v
 
 ### Toegang na een normaal afgeronde productieorder
 
-In 3.7.2-productie.3 kan dezelfde bediener ook na een volledige order kiezen voor **Wieland Stop**. De route begint bij een door de HMI bevestigde eindtelling en een normaal afgesloten Lua. Voor een volgende order zonder toegang blijft de route **Volgende order** in gebruik.
+Sinds 3.7.2-productie.3 kan dezelfde bediener ook na een volledige order kiezen voor **Wieland Stop**. De route begint bij een door de HMI bevestigde eindtelling en een normaal afgesloten Lua. Voor een volgende order zonder toegang blijft de route **Volgende order** in gebruik.
 
 De bestaande onderhoudscontrole verwacht de FR5 in handmodus, het programma gestopt, de aandrijvingen uit, een lege wachtrij en actuele stilstand op P001. Dit zijn afzonderlijke controles op de controller. De HMI doet geen moduswisseling. Ook de ongewijzigde N9-teller, het oorspronkelijke toezicht en de vrije procesuitgangen zijn vereist. Lege voorraad verhindert een volgende order en laat de stoproute beschikbaar.
 
