@@ -1,0 +1,354 @@
+{
+  "isolated": true,
+  "groups": 14,
+  "tests": {
+    "onderdelen": 95,
+    "bron": 18,
+    "onderhoud-herstel": 5,
+    "herstel-aanvullend": 2,
+    "model-fouten": 17
+  },
+  "lua": "6730718a01a31f7afdf47c53ac3d810c0b99005cd23af46cfefb42f8f2c8f9a9",
+  "table": "0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
+  "boot": {
+    "done": [
+      0,
+      1,
+      1,
+      399,
+      399,
+      36,
+      48,
+      16,
+      0,
+      172,
+      53,
+      53
+    ],
+    "steps": 36,
+    "ptp": 21,
+    "lin": 27,
+    "scans": 399,
+    "writes": 16,
+    "acks": 1,
+    "closing": true
+  },
+  "maintenance": {
+    "buttons": 10,
+    "confirmedClicks": 12
+  },
+  "quantities": [
+    1,
+    2,
+    3
+  ],
+  "stockCases": [
+    {
+      "stock": 11,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        11
+      ],
+      "done": 1,
+      "moves": 48,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 12,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        12
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 21,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        21
+      ],
+      "done": 1,
+      "moves": 48,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 22,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        22
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 31,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        31
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 32,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        32
+      ],
+      "done": 1,
+      "moves": 46,
+      "writes": 16,
+      "do8": 0,
+      "beats": 52,
+      "frames": 374,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 41,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        41
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 42,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        42
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 51,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        51
+      ],
+      "done": 1,
+      "moves": 46,
+      "writes": 16,
+      "do8": 0,
+      "beats": 52,
+      "frames": 374,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 52,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        52
+      ],
+      "done": 1,
+      "moves": 46,
+      "writes": 16,
+      "do8": 0,
+      "beats": 52,
+      "frames": 374,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 61,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        61
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 62,
+      "partial": false,
+      "quantity": 1,
+      "routes": [
+        62
+      ],
+      "done": 1,
+      "moves": 47,
+      "writes": 16,
+      "do8": 0,
+      "beats": 53,
+      "frames": 381,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    },
+    {
+      "stock": 11,
+      "partial": true,
+      "quantity": 3,
+      "routes": [
+        11
+      ],
+      "done": 1,
+      "moves": 48,
+      "writes": 16,
+      "do8": 0,
+      "beats": 57,
+      "frames": 411,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Stop na cyclus aangevraagd. Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Cyclusstop bevestigd. 1 van 3 gereed."
+      ],
+      "stop": [
+        [
+          5,
+          102,
+          1
+        ],
+        [
+          1,
+          102,
+          1
+        ]
+      ]
+    },
+    {
+      "stock": 0,
+      "partial": false,
+      "quantity": 2,
+      "routes": [
+        11,
+        22
+      ],
+      "done": 2,
+      "moves": 95,
+      "writes": 32,
+      "do8": 0,
+      "beats": 98,
+      "frames": 696,
+      "states": [
+        "Wacht op de volgende volledige Lua-meting.",
+        "Productie actief.",
+        "Wacht op de tweede eindmeting.",
+        "Order gereed."
+      ],
+      "stop": []
+    }
+  ]
+}

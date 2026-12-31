@@ -1,0 +1,16 @@
+{
+  "name": "fairino-robotcel-hmi",
+  "version": "3.7.0-startpuls.1",
+  "private": true,
+  "description": "Fairino FR5 robotcel HMI bridge and browser interface.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node tools/start-hmi.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0"
+  }
+}

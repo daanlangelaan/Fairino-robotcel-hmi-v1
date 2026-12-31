@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robotcel · M31 I/O</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="io-monitor">
+  <header class="topbar">
+    <div><h1>Robotcel · Cel &amp; I/O</h1><p id="ioDevice">M31 verbinding controleren…</p></div>
+    <div class="status-strip">
+      <span class="status-code">Alleen uitlezen</span>
+      <span id="ioStatus" class="status-pill status-idle" role="status">Wachten op meting</span>
+      <time class="status-code" id="ioTime">—</time>
+    </div>
+  </header>
+  <main class="layout">
+    <div id="ioSummary" class="io-summary"></div>
+    <section class="panel diagnosis" id="ioCheck" hidden>
+      <div class="panel-header">
+        <h2>Controller en gateway · eenmalige controle</h2>
+        <button id="ioRead">Status uitlezen</button>
+      </div>
+      <p id="ioResult" role="status">Lees het geladen FAIRINO-programma en controleer de verbinding met de Wieland. Dit geeft geen start of deurvrijgave.</p>
+    </section>
+    <p id="ioWarning" role="status">Dit scherm geeft geen bediening of toegang tot de cel.</p>
+    <div id="cellChannels"></div>
+    <section class="panel diagnosis io-log">
+      <div class="panel-header"><h2>Signaalwisselingen</h2><button id="ioClear">Lijst wissen</button></div>
+      <p>Alleen veranderingen sinds het openen van dit scherm. Korte pulsen tussen metingen kunnen ontbreken.</p>
+      <ol id="ioHistory"></ol>
+    </section>
+  </main>
+  <script type="module" src="./io-view.mjs"></script>
+</body>
+</html>

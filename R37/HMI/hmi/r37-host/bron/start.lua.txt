@@ -1,0 +1,48 @@
+-- Normal program entry, one configured ASCII client, one attempt.
+-- Receiving a greeting confers no authority over the arm or process.
+local function invitation(id,timeout)
+    if not type or type(SocketReceive)~="function" or type(SocketSend)~="function"
+        or type(string)~="table" or type(string.match)~="function" or type(select)~="function"
+        or type(tonumber)~="function" or type(math)~="table" or type(math.huge)~="number" then return nil end
+    local function decode(...)
+        if select("#",...)~=2 then return nil end
+        local t,line=...
+        if type(t)~="number" or not(t>=0 and t<math.huge)
+            or type(line)~="string" or #line>128 then return nil end
+        local key,sid,rev,word=string.match(line,"^B|([0-9a-f]+)|([a-zA-Z0-9_.%-]+)|([0-9]+)|([0-9]+)|Q4|AI3\n$")
+        if not key or #key~=32 or #sid>48 or sid=="-" or #rev>10 or #word>5
+            or (#rev>1 and string.match(rev,"^0")) or string.match(word,"^0")
+            or tonumber(rev)>2147483647 or tonumber(word)>=45000 then return nil end
+        return {key=key,sid=sid,rev=tonumber(rev),word=tonumber(word)}
+    end
+    return decode(SocketReceive(id,timeout,0))
+end
+
+local function connected(id,timeout)
+    local begin=invitation(id,timeout)
+    if not begin then return 904 end
+    local result,code=run(id,timeout,begin)
+    if type(code)~="number" then return 990 end
+    if code~=0 then return code end
+    if type(result)~="table" or result.phase~="ended" or result.complete~=true
+        or result.live~=true or result.published~=true or result.stop or result.locked then return 990 end
+    return 0
+end
+local function main()
+    if not type or type(select)~="function" or type(SocketReceive)~="function"
+        or type(SocketSend)~="function" then return 904 end
+    -- WebApp generator and manual spell the pair differently. Resolve
+    -- a complete pair once. Never try another name after a failed open.
+    local open,close=OpenSocketConnect,CloseSocketConnect
+    if open==nil and close==nil then open,close=OpenSockeConnect,CloseSockeConnect end
+    if type(open)~="function" or type(close)~="function" then return 904 end
+    local function success(...)
+        return select("#",...)==1 and (...)==0
+    end
+    local id,timeout=@SOCKET@,@TIMEOUT@
+    if not success(open(id)) then return 904 end
+    local code=connected(id,timeout)
+    if not success(close(id)) then return 990 end
+    return code
+end
+return main()

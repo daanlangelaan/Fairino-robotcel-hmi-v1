@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fairino Cel HMI</title>
+  <link rel="stylesheet" href="./styles.css?v=r36-products">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Robotcel Filter Keerklep</h1>
+      <p id="cellMode">FAIRINO FR5 · Verbinding controleren</p>
+    </div>
+    <div class="status-strip" aria-label="Cel status">
+      <span id="runState" class="status-pill status-idle">Wachten op gegevens</span>
+      <span id="cycleCount" class="status-code">Cycli —</span>
+      <span id="cameraState" class="status-code comm-status"><span id="cameraLamp" class="comm-lamp error"></span>Camera</span>
+    </div>
+  </header>
+
+  <div class="action-bar">
+    <nav class="tabs" aria-label="Hoofdmenu">
+      <button class="tab active" data-tab="user">Bediening</button>
+      <button class="tab" data-tab="maintenance">Onderhoud</button>
+      <button class="tab" data-tab="camera">Camera</button>
+    </nav>
+    <div class="stop-controls" role="group" aria-label="Stopopdrachten">
+      <button id="stopBtn">Stop na cyclus</button>
+      <button id="estopBtn" class="danger">Softwarestop</button>
+    </div>
+  </div>
+  <p id="stopNotice" class="stop-notice hidden" role="status"></p>
+  <p id="operationNotice" class="stop-notice hidden" role="alert"></p>
+  <p id="cellError" role="alert"></p>
+
+  <main class="layout">
+    <div id="serviceHeader" hidden>
+      <nav class="service-nav" aria-label="Onderhoud">
+        <button class="tab" data-tab="maintenance">Functies</button>
+        <button class="tab" data-tab="air">Pneumatiek</button>
+        <button class="tab" data-tab="path">Baan &amp; punten</button>
+        <button class="tab" data-tab="cell">Cel &amp; I/O</button>
+        <button class="tab" data-tab="troubleshoot">Modbus &amp; storingen</button>
+      </nav>
+      <div class="status-strip" aria-label="Communicatie en processtap">
+      <span id="activeState" class="status-code">S00_INIT</span>
+      <span id="modbusState" class="status-code comm-status"><span id="modbusLamp" class="comm-lamp"></span>Modbus</span>
+      <span id="robotCommsState" class="status-code comm-status"><span id="robotCommsLamp" class="comm-lamp"></span>Robot HB</span>
+      <span id="bridgeState" class="status-code comm-status"><span id="bridgeLamp" class="comm-lamp error"></span>Bridge Modbus</span>
+      <span id="remoteIoState" class="status-code comm-status"><span id="remoteIoLamp" class="comm-lamp error"></span>M31 remote IO</span>
+      </div>
+    </div>
+    <section id="cellTab" class="tab-page">
+      <section class="panel diagnosis">
+        <div class="panel-header"><h2>Wieland · diagnose</h2>
+          <button data-cabinet="clearPulses" disabled>Start- en resetpuls wissen</button>
+        </div>
+        <p id="wielandStatus" role="status">Wachten op Wieland…</p>
+        <div id="wielandBits"></div>
+        <p id="wielandRaw" hidden></p>
+        <div id="n8Series" hidden>
+          <button type="button" id="saveN8Series" aria-describedby="n8SeriesInfo">Meetreeks opslaan</button>
+          <span id="n8SeriesInfo"></span>
+        </div>
+        <p>KU toont de ontgrendelopdracht. I13 meldt de retour van KU. Bij S1 laag kan de deur open of onvergrendeld zijn. Controleer het slot ter plaatse.</p>
+      </section>
+      <p id="processFeedback" hidden></p>
+        <details id="firstProduct" hidden>
+          <summary>Filter 1 · keerklep 1 · verbindingen en startvoorwaarden</summary>
+          <p id="firstController"></p>
+          <p id="programSource"></p>
+          <table>
+            <thead><tr><th>Signaal</th><th>M31</th><th>Wieland / Lua</th></tr></thead>
+            <tbody id="firstSignals"></tbody>
+          </table>
+          <p>Momentopnamen kunnen bij een overgang verschillen. Een streepje betekent dat de actuele meting ontbreekt.</p>
+          <div id="firstProductIssues"></div>
+        </details>
+      <details class="panel diagnosis" id="vmReference">
+        <summary>I/O per productstap · R3.7 en eerdere versies</summary>
+        <div id="r37Binding" hidden>
+          <p id="r37Pair"></p>
+          <p id="r37Loaded"></p>
+          <p id="r37Receipt"></p>
+        </div>
+        <p id="routeStock"></p>
+        <label for="vmRoute">Route</label>
+        <select id="vmRoute"></select>
+        <label for="vmStep">Stap</label>
+        <select id="vmStep"></select>
+        <strong id="vmTarget"></strong>
+        <p id="vmSource"></p>
+        <p id="vmBefore"></p>
+        <p id="vmAfter"></p>
+        <table>
+          <thead><tr><th>Proceskanaal</th><th>Tijdens stap</th><th>Na stap</th><th id="vmCurrent">Nu</th></tr></thead>
+          <tbody id="vmSignals"></tbody>
+        </table>
+        <p id="vmSample"></p>
+      </details>
+      <div id="cellChannels"></div>
+      <section class="panel diagnosis io-log">
+        <div class="panel-header"><h2>Signaalwisselingen</h2><button id="ioClear">Lijst wissen</button></div>
+        <p>Wijzigingen sinds het openen. Korte pulsen tussen metingen kunnen ontbreken.</p>
+        <ol id="ioHistory"></ol>
+      </section>
+    </section>
+    <section id="userTab" class="tab-page active">
+      <section class="user-grid">
+        <div class="operator-panel">
+          <div class="traffic-light" aria-label="Stoplicht">
+            <span id="lampRed" class="lamp red"></span>
+            <span id="lampAmber" class="lamp amber"></span>
+            <span id="lampGreen" class="lamp green"></span>
+          </div>
+
+        <div class="operator-status">
+          <h2 id="operatorTitle">Wachten op gegevens</h2>
+          <p id="operatorMessage">Wachten op start</p>
+          <strong id="faultBanner" class="fault-banner hidden">Geen storing</strong>
+          <strong id="glueWarning" class="fault-banner hidden" role="alert"></strong>
+        </div>
+        </div>
+
+        <div class="batch-panel">
+          <div class="batch-heading">
+            <span class="batch-label">Batch aantal</span>
+            <select id="productChoice" aria-label="Productroute" hidden disabled>
+              <option value="">Voorraad</option>
+            </select>
+          </div>
+          <div class="batch-controls">
+            <div class="batch-wheel-frame">
+              <div
+                id="batchWheel"
+                class="batch-wheel"
+                role="listbox"
+                tabindex="0"
+                aria-label="Batch aantal, 1 tot en met 250"
+                aria-activedescendant="batchOption10"
+              ></div>
+              <span class="batch-wheel-selection" aria-hidden="true"></span>
+            </div>
+            <button id="setBatchBtn" class="action">Instellen</button>
+          </div>
+          <div class="batch-counts">
+            <span><strong id="batchDone">0</strong> gereed</span>
+            <span><strong id="batchTargetView">10</strong> doel</span>
+          </div>
+          <output id="productFeedback" for="productChoice batchWheel" hidden></output>
+        </div>
+
+        <div class="big-actions" aria-label="Machine bedienen">
+          <div id="operatorAction"></div>
+          <div id="operatorDoor"></div>
+          <div id="operatorWarning"></div>
+          <div id="n9Panel" role="group" aria-label="Kast bedienen" hidden>
+            <div class="n9-bar"><strong>Kast bedienen</strong><span id="n9Phase"></span></div>
+            <div class="n9-slots">
+              <div id="panelReset"></div><div id="panelPower"></div>
+              <div id="panelStart"></div><div id="panelStop"></div>
+              <div id="panelDoor"></div><div id="panelPowerOff"></div>
+              <div id="panelEnd"></div>
+            </div>
+            <div id="n9PanelHint" role="status"></div>
+            <div id="panelProduction" hidden>
+              <div id="panelRun"></div>
+              <span id="panelProductionInfo">Programmabediening niet gekoppeld</span>
+            </div>
+            <div id="panelDoorInfo" hidden></div>
+            <div id="r37Origin" role="status" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="user-overview-grid" aria-label="Live camera en machineoverzicht">
+        <section class="panel user-live-camera-panel" aria-label="Live camera">
+          <div class="live-camera-frame user-live-camera-frame">
+            <div id="userLiveCameraPlaceholder" class="camera-placeholder">
+              Livebeeld wordt geladen…
+            </div>
+            <img id="userLiveCamera" class="live-camera hidden" alt="Livebeeld van de robotcel">
+            <span class="user-live-camera-label">Live camera · geen veiligheidsfunctie</span>
+            <div class="live-camera-overlay" aria-hidden="true">
+              <span id="userLiveCameraResolution">1920×1080</span>
+              <span id="userLiveCameraRecording">Geen opname</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="machine-band" aria-label="Machine overzicht">
+          <div class="machine-band-header">
+            <div>
+              <h2>Procesflow</h2>
+              <p>Filter en keerklep worden apart aangeboden, daarna verlijmd en afgevoerd naar de droogrij.</p>
+            </div>
+            <span class="status-code" id="cycleMode">—</span>
+          </div>
+          <div class="material-overview" aria-label="Voorraad en droogrij">
+            <span id="filterSupply"></span>
+            <span id="valveSupply"></span>
+            <span id="dryingPosition"></span>
+          </div>
+          <div class="cell-view">
+          <div class="station" data-state="S40_SELECT_FILTER_DISPENSER">
+            <strong>Filtermagazijn</strong>
+            <span>Selecteren</span>
+          </div>
+          <div class="station" data-state="S50_DISPENSE_FILTER">
+            <strong>Filter klaarzetten</strong>
+            <span>Doseren</span>
+          </div>
+          <div class="station" data-state="S60_PICK_FILTER">
+            <strong>Filter pakken</strong>
+            <span>Grijper sluit</span>
+          </div>
+          <div class="station" data-state="S70_PLACE_FILTER_IN_CLAMP">
+            <strong>Filter in klem</strong>
+            <span>Plaatsen</span>
+          </div>
+          <div class="station" data-state="S80_CLAMP_FILTER">
+            <strong>Klem</strong>
+            <span>Klem sluit</span>
+          </div>
+          <div class="station" data-state="S90_DISPENSE_CHECK_VALVE">
+            <strong>Keerklep aanvoeren</strong>
+            <span>Doseren</span>
+          </div>
+          <div class="station" data-state="S100_PICK_CHECK_VALVE">
+            <strong>Keerklep pakken</strong>
+            <span>Grijper sluit</span>
+          </div>
+          <div class="station" data-state="S110_APPLY_GLUE">
+            <strong>Lijmstation</strong>
+            <span>Klep draaien</span>
+          </div>
+          <div class="station" data-state="S120_INSERT_CHECK_VALVE">
+            <strong>Keerklep plaatsen</strong>
+            <span>Keerklep plaatsen</span>
+          </div>
+          <div class="station" data-state="S130_PRESS_CHECK_VALVE">
+            <strong>Aandrukken</strong>
+            <span>Controle</span>
+          </div>
+          <div class="station" data-state="S140_UNCLAMP_FILTER">
+            <strong>Klem openen</strong>
+            <span>Klem open</span>
+          </div>
+          <div class="station" data-state="S150_PICK_FINISHED_FILTER">
+            <strong>Product pakken</strong>
+            <span>Uit klem</span>
+          </div>
+          <div class="station" data-state="S160_PLACE_IN_DRYING_ROW">
+            <strong>Droogrij</strong>
+            <span>Product plaatsen</span>
+          </div>
+          <div class="station" data-state="S170_INDEX_DRYING_ROW">
+            <strong>Droogrij index</strong>
+            <span>Een positie</span>
+          </div>
+          <div class="station" data-state="S180_CYCLE_COMPLETE">
+            <strong>Cyclus klaar</strong>
+            <span>Terug naar beginstand</span>
+          </div>
+          </div>
+        </section>
+      </section>
+    </section>
+
+    <section id="maintenanceTab" class="tab-page" aria-label="Onderhoud en inbedrijfstelling">
+      <div class="service-summary">
+        <h2 id="serviceMode">Wachten op de installatie</h2>
+        <p id="cellHint" role="status">Wachten op diagnose…</p>
+      </div>
+      <details id="n9Overview" hidden>
+        <summary id="n9Summary">N9 · Signalen en verloop</summary>
+        <dl id="n9Signals"></dl>
+        <div id="n9Facts"></div>
+        <ol id="n9History" aria-label="Gemeten wisselingen in deze HMI-sessie" hidden></ol>
+      </details>
+      <div class="service-grid">
+        <section class="panel service-group">
+          <h2>Robotvoeding <small>K1 · DO16</small></h2>
+          <div class="service-actions" id="servicePower">
+            <button type="button" data-cabinet="power" aria-describedby="powerStatus" disabled>Robotvoeding · onbekend</button>
+            <button type="button" data-cabinet="powerOff" aria-describedby="powerStatus powerOffStatus" hidden disabled>Robotvoeding uit</button>
+            <button type="button" id="endIdleR2" aria-describedby="powerStatus powerOffStatus" hidden disabled>R2-programma stoppen</button>
+          </div>
+          <p id="powerStatus" hidden role="status"></p>
+          <p id="powerOffStatus" hidden role="status"></p>
+        </section>
+        <section class="panel service-group">
+          <h2>Toegang <small>Deuren en slot</small></h2>
+          <div class="service-actions" id="serviceDoor">
+            <button data-cabinet="access" disabled>Toegang aanvragen</button>
+            <button data-cabinet="lock" hidden disabled>Deur vergrendelen</button>
+          </div>
+          <p id="serviceDoorStatus"></p>
+          <p id="accessStatus" hidden role="status"></p>
+        </section>
+        <section class="panel service-group">
+          <h2>Wieland <small>Reset en vrijgave</small></h2>
+          <div class="service-actions" id="serviceSafety">
+            <button data-cabinet="reset" disabled>Reset Wieland</button>
+            <button type="button" data-cabinet="newStart" aria-describedby="wielandStartStatus" disabled>Wieland Start</button>
+            <button type="button" data-cabinet="releaseStop" aria-describedby="releaseStopStatus" hidden disabled>SI en ACT uit</button>
+          </div>
+          <p id="resetStatus" role="status" hidden></p>
+          <p id="wielandStartStatus" role="status">Wieland Start geblokkeerd · geen actuele gegevens</p>
+          <p id="releaseStopStatus" role="status" hidden></p>
+        </section>
+        <section class="panel service-group">
+          <h2>Robot en productie <small>FAIRINO FR5</small></h2>
+          <div class="service-actions" id="serviceRobot">
+            <button id="enableCellBtn" class="hidden" disabled>Cel inschakelen</button>
+            <button id="startBtn" class="primary" disabled>Start productie</button>
+            <button id="resetBtn" disabled>Reset controller</button>
+            <button id="resetSoftwareStopBtn" hidden disabled>Reset softwarestop</button>
+          </div>
+          <div id="serviceWarning">
+            <p id="startupNotice" class="startup-notice hidden" role="status">Controleer of de cel vrij is. Inschakelen kan de robot direct naar de homepositie laten bewegen.</p>
+          </div>
+          <p id="serviceRobotStatus"></p>
+        </section>
+      </div>
+    </section>
+
+    <section id="airTab" class="tab-page" aria-label="Pneumatiek">
+      <section class="panel work-panel">
+        <header><h2>Pneumatiek</h2><strong id="airSource">Geen actuele gegevens</strong></header>
+        <div class="air-conditions"><span id="pressure"></span><span id="airContext"></span></div>
+        <p id="airWarning" role="status"></p>
+        <div id="airStop" hidden></div>
+        <section id="airObservation" aria-label="Arm en ingangen" hidden>
+          <div class="observation-row"><strong>FR5</strong><span id="airArm"></span></div>
+          <div class="observation-row"><strong>Keerkleppen</strong><span id="valveInputs"></span></div>
+          <div class="observation-row"><strong>DI12 vóór V1</strong><span id="airSwitch"></span></div>
+          <div class="observation-row"><strong>Eindstanden</strong><span id="airEdges"></span></div>
+          <small>DI12 meet vóór het ontluchtingsventiel V1. Lees de schakeldruk in bar op de meter af. De tijden tonen de eerste gewijzigde meting.</small>
+        </section>
+        <div id="airCards"></div>
+        <p id="airNotice" role="status"></p><p id="airError" role="alert"></p>
+        <small>DO geeft de opdracht weer. De eindschakelaars melden de stand. I14 en I15 zijn ventielterugmeldingen.</small>
+      </section>
+    </section>
+    <section id="pathTab" class="tab-page" aria-label="Baan en punten">
+      <section class="panel work-panel">
+        <header><h2>Armstand</h2><strong>R37P001 · beginstand</strong></header>
+        <p id="axisNotice"></p><div id="axisReadings"></div>
+        <p id="axisSurroundings"></p>
+      </section>
+      <div class="work-split">
+        <section class="panel work-panel">
+          <header><h2>Baan bekijken</h2><strong>R37 · referentie</strong></header>
+          <div class="path-nav"><select id="pathFeed" aria-label="Aanvoerpositie bekijken"></select>
+            <button type="button" id="pathBack" aria-label="Vorige stap">←</button>
+            <select id="pathStep" aria-label="Stap bekijken"></select>
+            <button type="button" id="pathNext" aria-label="Volgende stap">→</button></div>
+          <p id="pathSummary"></p><div id="pathBody"></div>
+          <small id="pathNotice">Alleen inzage. De productie-Lua kiest de aanvoer.</small>
+        </section>
+        <section class="panel work-panel">
+          <header><h2>Punten vergelijken</h2><strong>Alleen lokaal</strong></header>
+          <p>Voeg punten toe of stel ze bij in de FAIRINO WebApp. Vergelijk hier een bestaande JSON-export van get_points met de R37-tabel.</p>
+          <label class="points-file">Kies JSON-bestand<input id="pointsFile" type="file" accept=".json,application/json"></label>
+          <p id="pointsResult" role="status">Geen export gekozen</p>
+          <div id="pointsChanges"></div>
+          <small>Het bestand blijft in dit venster. Een vergelijking verandert de actieve tabel en de robotstand niet.</small>
+        </section>
+      </div>
+    </section>
+    <section id="troubleshootTab" class="tab-page">
+      <section class="control-panel" aria-label="Storingen en tellers">
+        <div class="toolbar">
+          <button id="ackBtn">Melding bevestigen</button>
+          <button id="exitHmiBtn" class="desktop-button">Desktop</button>
+        </div>
+        <div class="mode-row">
+          <span id="heartbeatView" class="status-code">HB 0</span>
+          <span id="stateValueView" class="status-code">STATE 0</span>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="panel">
+          <h2>HMI → FAIRINO</h2>
+          <div id="commandRegisters" class="register-list"></div>
+        </div>
+
+        <div class="panel">
+          <h2>FAIRINO → HMI</h2>
+          <div id="statusRegisters" class="register-list"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Processtappen</h2>
+          <div id="states" class="state-list"></div>
+        </div>
+
+        <div class="panel wide-panel">
+          <h2>Gebeurtenissen</h2>
+          <div id="log" class="log" aria-live="polite"></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="cameraTab" class="tab-page">
+      <section class="camera-layout" aria-label="Storingvideo's">
+        <div class="panel camera-panel incident-library-panel">
+          <div class="panel-header camera-panel-header">
+            <div>
+              <h2>Storingsbibliotheek</h2>
+              <p id="incidentRetention">Maximaal 50 storingen en 30 dagen</p>
+            </div>
+            <span id="incidentCount" class="status-code">0 opnames</span>
+          </div>
+
+          <div class="incident-library-layout">
+            <div id="incidentList" class="incident-list" aria-label="Opgeslagen storingen">
+              <div class="incident-list-empty">Er zijn nog geen storingvideo's opgeslagen.</div>
+            </div>
+
+            <div class="incident-player">
+              <div id="incidentPlayerPlaceholder" class="camera-placeholder">
+                Selecteer een storing om de opname af te spelen.
+              </div>
+              <video id="faultVideo" class="fault-video hidden" controls preload="metadata">
+                Uw browser kan deze storingvideo niet afspelen.
+              </video>
+              <div class="incident-player-details">
+                <strong id="selectedIncidentTitle">Geen storing geselecteerd</strong>
+                <span id="selectedIncidentMessage"></span>
+                <span id="selectedIncidentDetails"></span>
+                <button id="reloadIncidentVideoBtn" class="small" disabled>Video opnieuw laden</button>
+              </div>
+            </div>
+          </div>
+
+          <p class="camera-safety-note">
+            Storingopnames zijn uitsluitend bedoeld voor diagnose. Ze zijn geen veiligheidsfunctie en bewijzen niet dat de cel vrij is.
+          </p>
+        </div>
+      </section>
+    </section>
+
+  </main>
+
+  <dialog id="batchKeypadDialog" class="batch-keypad-dialog" aria-labelledby="batchKeypadTitle">
+    <div class="batch-keypad-shell">
+      <button id="closeBatchKeypadBtn" class="batch-keypad-close" type="button" aria-label="Toetsenblok sluiten">×</button>
+      <h2 id="batchKeypadTitle">Batch aantal invoeren</h2>
+      <output id="batchKeypadDisplay" class="batch-keypad-display" aria-live="polite">10</output>
+      <p id="batchKeypadStatus" class="batch-keypad-status">Kies een waarde van 1 tot en met 250.</p>
+      <div id="batchKeypad" class="batch-keypad" aria-label="Numeriek toetsenblok">
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" data-key="clear" class="batch-keypad-function">Wissen</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key="backspace" class="batch-keypad-function" aria-label="Laatste cijfer wissen">⌫</button>
+      </div>
+      <div class="batch-keypad-actions">
+        <button id="cancelBatchKeypadBtn" type="button">Annuleren</button>
+        <button id="acceptBatchKeypadBtn" class="primary" type="button">Overnemen</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="faultVideoDialog" class="fault-video-dialog" aria-labelledby="faultVideoDialogTitle">
+    <div class="fault-video-dialog-shell">
+      <button id="closeFaultVideoDialogBtn" class="fault-video-dialog-close" type="button" aria-label="Melding sluiten">×</button>
+      <div class="fault-video-dialog-copy">
+        <span class="fault-video-dialog-kicker">Storing gedetecteerd</span>
+        <h2 id="faultVideoDialogTitle">Error</h2>
+        <p id="faultVideoDialogMessage"></p>
+        <p id="faultVideoDialogStatus" class="fault-video-dialog-status" role="status" aria-live="polite"></p>
+        <button id="openFaultVideoBtn" class="primary fault-video-dialog-action" type="button">Bekijk storingvideo</button>
+      </div>
+      <div id="faultVideoDialogPlayer" class="fault-video-dialog-player hidden">
+        <video id="faultPopupVideo" controls preload="metadata">
+          Uw browser kan deze storingvideo niet afspelen.
+        </video>
+        <p class="camera-safety-note">
+          Storingopnames zijn uitsluitend bedoeld voor diagnose. Controleer altijd zelf of de cel veilig en vrij is.
+        </p>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="exitHmiDialog" class="exit-dialog" aria-labelledby="exitHmiTitle">
+    <form method="dialog">
+      <h2 id="exitHmiTitle">HMI afsluiten?</h2>
+      <p>Het HMI-venster sluit en de Linux-desktop wordt zichtbaar.</p>
+      <p class="exit-dialog-note">De HMI-backend en robotcommunicatie blijven actief.</p>
+      <p id="exitHmiStatus" class="exit-dialog-status hidden" role="alert">
+        Het venster kon niet automatisch sluiten. Gebruik de snelkoppeling <strong>Close HMI</strong> op het bureaublad.
+      </p>
+      <div class="exit-dialog-actions">
+        <button id="cancelExitHmiBtn" value="cancel">Annuleren</button>
+        <button id="confirmExitHmiBtn" class="desktop-button" value="confirm">Naar desktop</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./app.js?v=r36-products"></script>
+</body>
+</html>

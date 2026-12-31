@@ -1,0 +1,14 @@
+stop-lua OK
+voeding-uit OK
+browser OK
+pending OK
+sim-deur OK
+stop-wacht OK
+koude-keten-lua OK
+stop-verlies OK
+sim-productie OK
+model-fouten OK
+onderhoud-herstel OK
+herstel-aanvullend OK
+bron OK
+onderdelen OK

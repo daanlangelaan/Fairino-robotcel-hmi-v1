@@ -1,3 +1,9 @@
+# R37 · analyse van de HMI en blokkades
+
+**Begin in [R37](R37/README.md) en gebruik de [controlepunten per bediening](R37/BLOKKADES.md).** De map [R37/HMI](R37/HMI) bevat de onderzochte versie. De overige mappen in de hoofdmap en de tekst hieronder horen bij de oudere basis op `main`.
+
+---
+
 # Fairino Robotcel HMI
 
 Browser-based HMI for the Fairino FR5 robotcel. The HMI serves a local web page
