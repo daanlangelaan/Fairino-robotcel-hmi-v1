@@ -167,7 +167,25 @@ def status():
         if k in op: print(k,op[k])
     expected=s.get('expectedProgram')
     if expected:print('HMI-referentie ·',expected['name'],expected['sha'])
-    print('Stationsbron',op.get('stationInput','geen meting'))
+    src=op.get('stationInput') or {}
+    print('Stationsbron', 'lokaal' if src.get('local') else 'extern of onbekend',
+          '· gekoppeld',src.get('connected'),'·',src.get('issue') or '')
+    w=c.get('wieland') or {}
+    m=c.get('m31') or {}
+    def bits(bank):
+        return ''.join('1' if v is True else '0' if v is False else '?' for v in bank) if isinstance(bank,list) else 'onbekend'
+    print('Wieland ·', ' '.join(k+'='+str(w.get(k)) for k in ('crc','eventCounter','s0Ok','fault',
+          'activeLocked','passiveClosed','si','act','ei','access','unlockCommand','stopEcho','stopLatched','stopIdle')))
+    print('M31 vanaf kanaal 1 · DI',bits(m.get('di')),'· DO',bits(m.get('doReadback')))
+    ctrl=s.get('controller') or {}
+    print('FR5 · RPC',ctrl.get('rpcConnected'),'· programmastatus',ctrl.get('programState'),
+          '· naam klopt',ctrl.get('programMatches'),'· P001',(c.get('r37Origin') or {}).get('state'))
+    print('Programmakoppeling', (ctrl.get('r37Session') or {}).get('phase'),
+          '· deur',(s.get('operations') or {}).get('door') or 'geen actuele melding')
+    if not op:
+        print('Geen lokale kastbediening in deze status. Controleer de HMI-versie, de lokale configuratie en openstaande opdrachten.')
+    elif op.get('phase')=='released' and op.get('valveSession') is False and not op.get('productionAir'):
+        print('Vrijgave gezien zonder bevestigde onderhoudsstart in deze sessie.')
     panel=s.get('handoff') or {}
     stage={'next':'Volgende order','prepare':'Order voorbereiden','run':'Lua starten','permit':'Order vrijgeven'}.get(panel.get('step'))
     product=s.get('product') or {}

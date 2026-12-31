@@ -129,7 +129,18 @@ export function stationLink(options,power,occupied){
     }
   }):undefined;
   const seen=new Set();
-  return Object.freeze({program,sample,status,hasProduction,orderPanel:source.local?source.orderPanel:undefined,
+  function handBack(expected,consume=false){
+    if(source.local!==true || signal.aborted || loss.aborted || occupied() || access || command ||
+        !lease || lease.signal.aborted || typeof source.handBack!=="function" ||
+        source.handBack(lease.signal,expected,consume)!==true)return false;
+    if(consume){
+      // A new production lease will require the normal transfer after
+      // Reset and a new supervised Start. Keep only the registration.
+      lease=previous=revision=counter=undefined;
+    }
+    return true;
+  }
+  return Object.freeze({program,sample,status,hasProduction,handBack,orderPanel:source.local?source.orderPanel:undefined,
     get doorBound(){return !lease && sample()?.doorControl===true;},
     get programBound(){return !!program && !!lease && !lease.signal.aborted && sample()?.programControl===true;},
     get lease(){return lease;},

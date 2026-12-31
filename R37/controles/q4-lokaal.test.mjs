@@ -150,8 +150,8 @@ import {productionRequest} from "../HMI/hmi/r37-production.mjs";
 
 // Exercise the real Modbus scheduler, session, clock and completion. Only
 // controller I/O, physical cabinet and the wire peer are simulated.
-test("Eén lokaal toezicht · vier afzonderlijke orders (1, 2, 2, 1), daarna verlies van lokaal toezicht",
-  {timeout:14000},async t=>{
+test("Eén lokaal toezicht · vier orders, Stop, deur, reset, nieuwe Start, vijfde order en verlies van toezicht",
+  {timeout:30000},async t=>{
   const s=model(),b=await bench(t,false,s),scope=b.owner.programSource;
   const op=()=>({...b.op.status(),programControl:b.owner.programControl(b.op.status())});
   const orders=productionRequest(()=>b.owner.productionLease);
@@ -168,11 +168,12 @@ test("Eén lokaal toezicht · vier afzonderlijke orders (1, 2, 2, 1), daarna ver
   await b.choose("newStart");
   await b.poll();
   const ids=new Set(),yes=()=>true;
+  const view=await (await import("./paneel-model.mjs")).paneel(t);
   let previous,lastStart;
   s.lua=10;s.target=8;
-  for(const qty of [1,2,2,1]){
+  for(const qty of [1,2,2,1,1]){
     const {srv,peer,frame}=stream(t);
-    const step=previous?"next":"prepare";
+    const step=previous && ids.size!==4?"next":"prepare";
     const offer=s.panel.view();
     assert.equal(offer.step,step,offer.issue);
     await s.send(step,qty);
@@ -280,15 +281,59 @@ test("Eén lokaal toezicht · vier afzonderlijke orders (1, 2, 2, 1), daarna ver
     assert.equal(s.panel.view().step,undefined);
     s.override=undefined;
     assert.equal(s.panel.view().step,"next");
+    if(ids.size===4){
+      const option=s.panel.view();
+      const before=b.writes.length;
+      s.override={complete:false};
+      assert.equal((await b.poll()).cell.permitted.releaseStop,false);
+      s.override=undefined;
+      b.loseHandFrames();
+      assert.equal((await b.poll()).cell.permitted.releaseStop,false);
+      assert.equal(b.writes.length,before);
+      b.handFrames();
+      const stock=b.bank.di.slice(16,22);
+      b.bank.di.fill(false,16,22);
+      const waiting=await b.poll();
+      assert.equal(s.panel.view().step,undefined);
+      assert.equal(waiting.tickets.length,0);
+      assert.equal(waiting.cell.permitted.access,false);
+      assert.equal(waiting.cell.permitted.releaseStop,true);
+      view(waiting.cell,"releaseStop",true);
+      assert.equal(b.writes.length,before);
+      await b.choose("releaseStop");
+      assert.ok(lease.signal.aborted);
+      assert.equal(b.owner.productionLease,undefined);
+      const held=await b.poll();
+      assert.equal(held.cell.n9Operation.phase,"held");
+      assert.equal(held.cell.permitted.access,true);
+      view(held.cell,"access",true);
+      assert.equal(held.tickets.length,0);
+      assert.deepEqual(b.writes.slice(before),[[16,2099,1],[16,2099,0]]);
+      await assert.rejects(s.panel.submit({...option,target:1,confirmed:true},yes));
+      await b.choose("access");
+      view((await b.poll()).cell,"lock",true);
+      b.door.passive=false;
+      assert.equal((await b.poll()).cell.permitted.lock,false);
+      b.door.passive=true;
+      b.bank.di.splice(16,6,...stock);
+      await b.choose("lock");
+      assert.equal((await b.poll()).cell.n9Operation.phase,"held");
+      await b.choose("reset");
+      assert.equal((await b.poll()).tickets.length,0);
+      await b.choose("newStart");
+      assert.ok((await b.poll()).tickets.length);
+      assert.equal(s.sends,4);
+      assert.equal(s.panel.view().step,"prepare");
+    }
     previous=lease;
     assert.equal(s.sends,ids.size);
   }
-  assert.deepEqual(s.writes,[65280,0,65280,0,65280,0,65280,0]);
+  assert.deepEqual(s.writes,[65280,0,65280,0,65280,0,65280,0,65280,0]);
   const choice=s.panel.view();
   s.maintenance=true;
   await b.poll();
   await assert.rejects(s.panel.submit({...choice,target:2,confirmed:true},yes));
   assert.equal(s.panel.view().step,undefined);
-  assert.equal(s.sends,4);
+  assert.equal(s.sends,5);
   assert.ok(previous.signal.aborted);
 });

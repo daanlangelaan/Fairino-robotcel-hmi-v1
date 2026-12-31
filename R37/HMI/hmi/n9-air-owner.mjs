@@ -20,7 +20,7 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
   const enclosed=closedPolicy(cfg);
   if(!enclosed)return;
   const local=closedPresence;
-  let cycle=0,stoppedBy;
+  let cycle=0,stoppedBy,returning=false;
   let custody,reference,started=false,ended=false,inFlight,broken=false,transferred=false;
   const outstanding=()=>{
     try{return !!lstatSync(join(directory,"n9-74600eeb-valve.pending"),{throwIfNoEntry:false});}
@@ -77,7 +77,7 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
   const valves=Object.freeze({
     read(){
       const n=checkState();
-      if(!n || transferred)return;
+      if(!n || transferred || returning)return;
       return evidence("valve",n.eventCounter,n.s0Ok);
     },
     claim(r) {
@@ -117,6 +117,21 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
       transferred=true;
       return true;
     },
+    // The existing hand-mode observer is reopened after a clean order.
+    // Bind the new epoch only for an explicit stop at the same origin.
+    // Valve ownership stays disabled through Stop and Reset.
+    returnForStop(counter,consume=false){
+      const w=checkState(),p=sample(counter,w?.s0Ok);
+      if(!w || w.eventCounter!==counter || !p || p.operator!==custody || !started || !transferred ||
+          ended || broken || returning || inFlight || outstanding() || p.rest.stop ||
+          ![0,-90,105,0,15,-15].every((v,i)=>Math.abs(p.rest.q[i]-v)<=0.02))return false;
+      if(consume){
+        reference=p.rest;
+        returning=true;
+        transferred=false;
+      }
+      return true;
+    },
     get cycle(){return cycle;},
     // A completed attended Stop may be followed by a NEW local declaration.
     // The field operator independently checks held, counter and output history.
@@ -143,7 +158,7 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
         ended=false;
         custody=reference=stoppedBy=undefined;
       }
-      if(action==="newStart"){started=true;cycle++;}
+      if(action==="newStart"){started=true;returning=false;cycle++;}
       if(action==="releaseStop"){ended=true;started=false;stoppedBy=operator;}
     }});
 }

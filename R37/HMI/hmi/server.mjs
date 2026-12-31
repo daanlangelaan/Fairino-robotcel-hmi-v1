@@ -118,7 +118,9 @@ if(serviceContext)requireCondition(diagnosticOnly && !scopedOwner && !n9Trial &&
   "Afwijkende N9-diagnosesessie");
 const localCabinet=!!(scopedOwner?.powerOnly || scopedOwner?.localWieland);
 const enclosedFrames=scopedOwner?.enclosed && localCabinet && automaticField ? closedFrames(scopedOwner.lostFrames) : undefined;
-const observingAir=()=>!!enclosedFrames && scopedOwner.airMode===true;
+const finishedLocalOrder=()=>!!scopedOwner?.orderPanel && production.completed &&
+  programSession.status().phase==="bound" && r37Host?.view().phase==="closed";
+const observingAir=()=>!!enclosedFrames && (scopedOwner.airMode===true || finishedLocalOrder());
 const originReader=localCabinet && automaticField ? originDisplay(fairinoHost,undefined,enclosedFrames) : null;
 function releaseDisplay(){
   if(!observingAir())originReader?.close();
@@ -1064,7 +1066,7 @@ const refreshRobot = createSingleFlight(async () => {
     robotSample = { started, finished: performance.now(), results, errors, heartbeat, hr101, previouslyOnline, sampledSocket,
       displayStarted:results.some(r=>r.status==="fulfilled") ? displayStarted : undefined };
   } finally {stationPoll=undefined;}
-  originReader?.update(!r37Opening && !r37Host && (observingAir() || (!field.n9Operator?.busy && !field.valves?.busy)) && !queryPaused && !shuttingDown &&
+  originReader?.update(!r37Opening && (!r37Host || finishedLocalOrder()) && (observingAir() || (!field.n9Operator?.busy && !field.valves?.busy)) && !queryPaused && !shuttingDown &&
     feedback?.programState===1 && (feedback.matches || (typeof loaded.value==="string" && loaded.value.length>0)) &&
     !feedback.fault && !feedback.running && m.connected && m.doReadback?.[C.DO_ROBOT_POWER]===true,
     feedback && !feedback.matches ? loaded.value : undefined);
@@ -1177,7 +1179,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.2-productie.2",
+    hmiRelease:"3.7.2-productie.3",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
@@ -1314,6 +1316,11 @@ async function createSnapshot() {
       sample.handoff=stage;
       if(stage.issue && !sample.operations.ticket)sample.operations.message=stage.issue;
       if(stage.step==="next")sample.operations.message="Order gereed. Kies het nieuwe aantal en Volgende order.";
+      if(production.completed && stage.step==="prepare")sample.operations.message="Onderhoud actief. Een nieuwe order is mogelijk.";
+      if(finishedLocalOrder() && op.productionAir && sample.controller.programState===1)
+        sample.operations.door=sample.cell.permitted.releaseStop ?
+          "Voor toegang eerst Wieland Stop. Deur aanvragen blijft apart." :
+          "Voor toegang na de order controleert de HMI handmodus, aandrijvingen uit, stilstand op P001 en de eindtelling.";
     }
     if(production.spent)sample.product.selectable=false;
     // Show closure only for a terminal session. A normal local order returns to bound.
@@ -1418,7 +1425,7 @@ async function handleApi(req, res, url) {
     const body=await readJson(req);
     const attached=()=>{
       if(req.aborted || res.destroyed || req.socket.destroyed || shuttingDown || n9Owner.signal.aborted ||
-        field.valves?.busy || n9End || robotStartupAction || queryPaused || (production.spent && !(production.completed && body?.step==="next")) || !n9Idle())return false;
+        field.valves?.busy || n9End || robotStartupAction || queryPaused || (production.spent && !(production.completed && ["next","prepare"].includes(body?.step))) || !n9Idle())return false;
       const status=field.status(),op=n9ProgramState(status);
       return op.phase==="released" && !op.busy && !op.interrupted && !op.supplyLost && !op.pressureIssue &&
         !status.powerUncertain && !status.resetFault && !status.busy && (body.step==="prepare"

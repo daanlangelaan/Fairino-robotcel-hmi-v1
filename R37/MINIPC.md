@@ -1,6 +1,6 @@
 # R37 op de mini-pc en de FR5
 
-**3.7.2-productie.2 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** Kom je van 3.7.2-productie.1 en staat de bijbehorende Lua al op de FR5, dan volstaat na controle van de bestanden de HMI-update. De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
+**3.7.2-productie.3 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** Kom je van 3.7.2-productie.1 of 3.7.2-productie.2 en staat de bijbehorende Lua al op de FR5, dan volstaat na controle van de bestanden de HMI-update. De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
 
 Deze combinatie is in simulatie getest. Er is niets op de cel geïnstalleerd. De installer wisselt alleen de HMI. Hij uploadt geen Lua, verandert de bestaande puntentabel niet en wijzigt geen Wieland-programma.
 
@@ -62,7 +62,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.2, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.3, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -110,9 +110,17 @@ De lokale aanmelding is de bevestiging in het toezichtvenster op de mini-pc. AUT
 
 Voor de fysieke ingebruikname staan de daadwerkelijke terugmeldingen op jouw installatie nog open. Bij de overgang naar de volgende order gaat het vooral om het terugkomen van de gestopte programmastatus, het behouden van de eindtelling en het opnieuw starten van dezelfde geladen Lua vanaf het paneel.
 
-Als een actie ontbreekt, toont `python3 -I minipc.py status` onder meer de aangeboden stap, aantal, echo, tellers en melding. Deel bij een afwijking de uitkomst van dat moment. De [controlepunten per functie](BLOKKADES.md) beschrijven de bijbehorende code.
+Als een actie ontbreekt, leest `python3 -I minipc.py status` één lokale HMI-status. De uitvoer bevat de draaiende versie, kastfase, Wieland-signalen, M31-ingangen en -uitgangen vanaf kanaal 1, FR5-status, order en deurmelding. Een naamcontrole is geen bestandsvergelijking. Een ontbrekend veld uit een oudere HMI is geen gemeten fout. Deel bij een afwijking de uitkomst van dat moment. De [controlepunten per functie](BLOKKADES.md) beschrijven de bijbehorende code.
 
 De lokale koppeling gebruikt de bestaande referentie voor P001, een tolerantie van 0,02 graden, opeenvolgende statusframes met tellerstap 1, een maximale frameleeftijd van 200 ms en een segmenttijd van 3000 ms. De bewegingsaanroep verwacht één numerieke retourwaarde. Dit zijn instellingen uit het stationsmodel. Bevestig de geschiktheid voor de fysieke controller en het traject. De toepassingssoftware en deze tijden vervullen geen veiligheidsfunctie.
+
+### Toegang na een normaal afgeronde productieorder
+
+In 3.7.2-productie.3 kan dezelfde bediener ook na een volledige order kiezen voor **Wieland Stop**. De route begint bij een door de HMI bevestigde eindtelling en een normaal afgesloten Lua. Voor een volgende order zonder toegang blijft de route **Volgende order** in gebruik.
+
+De bestaande onderhoudscontrole verwacht de FR5 in handmodus, het programma gestopt, de aandrijvingen uit, een lege wachtrij en actuele stilstand op P001. Dit zijn afzonderlijke controles op de controller. De HMI doet geen moduswisseling. Ook de ongewijzigde N9-teller, het oorspronkelijke toezicht en de vrije procesuitgangen zijn vereist. Lege voorraad verhindert een volgende order en laat de stoproute beschikbaar.
+
+Pas na de uitdrukkelijke keuze **Wieland Stop** geeft de productiebron de bediening terug aan de bestaande stopprocedure. De HMI controleert de stopuitwisseling met Wieland. Toegang en vergrendeling blijven afzonderlijke keuzes. Er komt geen ventielbediening terug vóór reset en een afzonderlijke nieuwe Wieland Start. Deze overgang is in het model getest. Een onvolledige order, onderbroken verbinding of **Stop na cyclus** telt niet als deze normale afsluiting.
 
 ### Normale toegang na Stop in de simulatie
 

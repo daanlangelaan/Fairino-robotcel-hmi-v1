@@ -149,6 +149,10 @@ export function localWielandOwner(options) {
       const req={action,phase:s.phase,counter:s.counter};
       return localDoor(req) ? !!postStopProof(req) : station?.permits(action,s)===true;
     }
+    if(air?.transferred && station?.orderPanel && action==="releaseStop"){
+      return s.phase==="released" && station.handBack(s.counter) && air.returnForStop(s.counter) &&
+        !!proof({action,phase:s.phase,counter:s.counter});
+    }
     if(station?.reserved && action!=="releaseStop")return false;
     if(controlled(action,s?.phase))return !!proof({action,phase:s.phase,counter:s.counter});
     return !air?.engaged && power.available(action,s);
@@ -204,6 +208,10 @@ export function localWielandOwner(options) {
         "De keuze voor de kast is verlopen");
       if(doorAction(req.action) && !localDoor(req))return station.claim(req);
       if(!controlled(req.action,req.phase) && !localDoor(req))return power.consume(req);
+      if(req.action==="releaseStop" && air?.transferred && station?.orderPanel){
+        check(station.handBack(req.counter,true) && air.returnForStop(req.counter,true),
+          "Teruggave aan de bewaakte Stop is vervallen");
+      }
       const current=proof(req);
       check(current,"Uitgangsbeeld of toezicht gewijzigd");
       const attended=localAirProof(current,session,req.counter) || localDoor(req) || req.action==="reset" && !!air?.engaged;

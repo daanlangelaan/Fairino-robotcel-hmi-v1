@@ -2,6 +2,7 @@
 // event dispatch or write channel. The IDs and cabinet buttons come from HTML.
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
+import {n9Operations,N9Changes} from "../HMI/hmi/n9-operations.mjs";
 import {bindOperatorView} from "../HMI/hmi/operator-view.mjs";
 const html=readFileSync(new URL("../HMI/hmi/index.html",import.meta.url),"utf8");
 const element=()=>({dataset:{},children:[],classList:{contains(){return false;},add(){},remove(){},toggle(){}},
@@ -26,11 +27,12 @@ export async function paneel(t){
     }finally{if(old)globalThis.document=old;else delete globalThis.document;}
   });
   const {renderCell}=await import("../HMI/hmi/cell-view.mjs");
-  const render=bindOperatorView(doc);
+  const render=bindOperatorView(doc),changes=new N9Changes();
   return (cell,action,enabled)=>{
     const snapshot={cell,mode:"modbus",connected:false,capturedAt:Date.now(),machine:{running:false},
       controller:{configuredProgram:"R37_AUTO.lua"},coils:Array.from({length:6},()=>({value:false})),
       discreteInputs:[],operations:{}};
+    snapshot.n9=n9Operations(snapshot,changes);
     latest=snapshot;
     renderCell(snapshot);
     render(snapshot,"user");

@@ -94,6 +94,26 @@ class Install(unittest.TestCase):
         db.commit()
         self.assertEqual(install.points_difference(ref,copy),(['R37P001'],{'R37P002':['j1']},1))
 
+    def test_status_read_only(self):
+        import io,json
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock
+        snapshot={'cell':{'wieland':{'activeLocked':True,'si':False},'m31':{'di':[True,False,None]},
+                  'n9Operation':{'stationInput':{'local':True,'ticket':'geheim'},'phase':'held'}},
+                  'handoff':{'step':'next','ticket':'geheim'},'operations':{'door':'Deurcontrole'},
+                  'controller':{'programState':1,'programMatches':True,'r37Session':{'phase':'bound'}}}
+        wire=MagicMock()
+        response=wire.getresponse.return_value
+        response.status=200
+        response.read.return_value=json.dumps(snapshot).encode()
+        out=io.StringIO()
+        with patch.object(install.http.client,'HTTPConnection',return_value=wire),redirect_stdout(out):
+            install.status()
+        wire.request.assert_called_once_with('GET','/api/registers')
+        for message in ('Deurcontrole','10?','Volgende order','activeLocked=True','bound'):
+            self.assertIn(message,out.getvalue())
+        self.assertNotIn('geheim',out.getvalue())
+
     def test_parser(self):
         self.assertEqual(install.environment('FAIRINO_PROGRAM_NAME="R37_AUTO.lua"\n# skip\nM31_REMOTE_IO_PORT=502'),
                          {'FAIRINO_PROGRAM_NAME':'R37_AUTO.lua','M31_REMOTE_IO_PORT':'502'})

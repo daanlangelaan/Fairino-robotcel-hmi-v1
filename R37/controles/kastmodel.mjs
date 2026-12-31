@@ -132,6 +132,8 @@ async function bench(t,already=false,external){
     return op.issue(action,cell.n9Operation.offers[action].ticket,()=>true);
   }
   return {poll,choose,bank,writes,owner,op,valves,door,
+    loseHandFrames(){frames.lost();},
+    handFrames(){tick();},
     fresh(){withdraw();dry=undefined;seq=0;key.session=randomUUID();
       consoleSession=enclosedConsole(cfg,key);tick();},
     dry(){withdraw();dry={session:randomUUID(),motionBlocked:true,externalStartBlocked:true,exclusive:true,airIsolated:true};}};

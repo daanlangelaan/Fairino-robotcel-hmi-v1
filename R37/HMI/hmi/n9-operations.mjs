@@ -39,7 +39,7 @@ const stopLabels = new Map([
 ]);
 
 function stopDetail(cell, cabinet, stop) {
-  const {m31:m, n9Operation:op} = cell;
+  const {m31:m, n9Operation:op, wieland:w} = cell;
   const s = cabinet.signals;
   if (cabinet.phase==="unknown") return {text:cabinet.message};
   if(op?.phase==="openAttended" && stop.phase==="access" && w.stopLatched && !w.stopEcho &&

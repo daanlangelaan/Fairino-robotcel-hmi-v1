@@ -130,7 +130,7 @@ export function localProduction(key,signal,transport,site,download,pair){
     permit=false;ticket=undefined;
     return true;
   }
-  function between(operator){
+  function between(operator,forOrder=true){
     const v=live(),b=v.r.mb;
     check(completed && confirmed(claim.signal,completed) && operator===order.operator &&
       v.device.host?.phase==="closed" && v.r.programState===1,
@@ -139,9 +139,27 @@ export function localProduction(key,signal,transport,site,download,pair){
       b.echo===order.target && b.target===order.target && !b.running && !b.glue &&
       !b.requested && !b.otherRequest && stopProcessImage(v.m.doReadback)===0,
       "Controleer de eindtelling en vrije procesuitgangen na de vorige order.");
-    const issues=productionInputs(v.m.di);
-    check(!issues.length,issues[0]);
+    if(forOrder){
+      const issues=productionInputs(v.m.di);
+      check(!issues.length,issues[0]);
+    }
     return v;
+  }
+  // Release only to the independently monitored, explicit N9 Stop. No
+  // production path can issue a valve or unlock request here.
+  function handBack(signalOfOrder,counter,consume){
+    if(pending || !completed || !order || claim.signal!==signalOfOrder ||
+       order.counter!==counter || signal.aborted || life.signal.aborted)return false;
+    try{
+      between(order.operator,false);
+      if(!consume)return true;
+      const previous=claim;
+      claim=successor(previous.signal,completed);
+      order=completed=ticket=issue=undefined;
+      permit=runSent=committed=stoppedAfter=false;
+      previous.abort();
+      return true;
+    }catch{return false;}
   }
   function action(p){
     if(!closedPresence(p) || pending || !listener || signal.aborted || life.signal.aborted || (committed && !completed) || permit)return;
@@ -234,7 +252,7 @@ export function localProduction(key,signal,transport,site,download,pair){
     }finally{pending=false;}
   }
   const orderPanel=Object.freeze({view,submit});
-  return Object.freeze({...key,local:true,orderPanel,fixture:false,signal:life.signal,read:sample,message,
+  return Object.freeze({...key,local:true,orderPanel,handBack,fixture:false,signal:life.signal,read:sample,message,
     bindProgramRequest(fn){
       check(!listener && typeof fn==="function","Dubbele aansluiting op productie");
       listener=fn;
