@@ -1,0 +1,12 @@
+{
+  "basis": "0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497",
+  "ontwikkelversie": "6730718a01a31f7afdf47c53ac3d810c0b99005cd23af46cfefb42f8f2c8f9a9",
+  "tabel": "0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
+  "gewijzigde_regels": {
+    "DI13-declaratie": 1,
+    "DI13-begin": 1,
+    "DI13-stap": 60,
+    "programmabinding": 1
+  },
+  "overige_regels_gelijk": true
+}

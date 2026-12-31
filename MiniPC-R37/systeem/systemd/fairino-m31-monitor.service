@@ -1,0 +1,24 @@
+[Unit]
+Description=FAIRINO HMI - M31 live I/O (read only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/fairino-m31-monitor
+EnvironmentFile=/etc/fairino-m31-monitor.env
+ExecStart=/usr/bin/node io-monitor.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

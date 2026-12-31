@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "profile": "wieland",
+  "program": "R37_AUTO.lua",
+  "crc": "74600eeb",
+  "revision": 2,
+  "review": "<LOKALE_REFERENTIE_VERWIJDERD>",
+  "stopImage": [0, 0, 0, 0, 0],
+  "maintenance": "closedCell"
+}

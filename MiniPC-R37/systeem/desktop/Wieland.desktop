@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HMI - Wieland
+Comment=Plaatselijk toezicht voor Wieland Start en Stop op de gewone HMI
+Exec=/usr/bin/xfce4-terminal --disable-server --hold --title="HMI | Wieland" --geometry=98x23 -x /home/operator/.local/bin/start-fairino-ei
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=false
+Categories=Utility;

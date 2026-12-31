@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Fairino HMI
+Comment=Start het grafische Fairino HMI-venster na desktop-login
+Exec=/home/operator/.local/bin/start-fairino-hmi
+Icon=chromium
+Terminal=false
+StartupNotify=true
+StartupWMClass=FairinoHMI
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

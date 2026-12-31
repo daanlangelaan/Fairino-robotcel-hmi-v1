@@ -1,3 +1,11 @@
+# R37 · bron van de MiniPC
+
+**[Geïnstalleerde versie en FR5-vergelijking](MiniPC-R37/README.md)** · **[Herkomst van de bedientoestemmingen](MiniPC-R37/HERKOMST.md)**
+
+Gebruik voor de analyse alleen de map [MiniPC-R37](MiniPC-R37). De overige bestanden op dit niveau en de tekst hieronder komen uit de oudere hoofdbranch.
+
+---
+
 # Fairino Robotcel HMI
 
 Browser-based HMI for the Fairino FR5 robotcel. The HMI serves a local web page

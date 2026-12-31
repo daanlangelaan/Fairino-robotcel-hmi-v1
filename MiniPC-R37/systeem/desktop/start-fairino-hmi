@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+
+HMI_URL="http://127.0.0.1:8787/"
+CHROMIUM="/usr/bin/chromium"
+PROFILE_DIR="$HOME/.local/share/fairino-hmi-browser-profile"
+
+notify() {
+  /usr/bin/notify-send "Fairino HMI" "$1" >/dev/null 2>&1 || true
+}
+
+if [ ! -x "$CHROMIUM" ]; then
+  notify "Chromium is niet geïnstalleerd."
+  exit 1
+fi
+
+attempt=1
+while ! /usr/bin/curl \
+  --fail \
+  --silent \
+  --show-error \
+  --connect-timeout 1 \
+  --max-time 2 \
+  "$HMI_URL" >/dev/null; do
+  if [ "$attempt" -ge 30 ]; then
+    notify "De HMI-backend op poort 8787 reageert na 30 pogingen nog niet."
+    exit 1
+  fi
+
+  attempt=$((attempt + 1))
+  /usr/bin/sleep 2
+done
+
+/usr/bin/mkdir -p "$PROFILE_DIR"
+/usr/bin/chmod 0700 "$PROFILE_DIR"
+
+exec "$CHROMIUM" \
+  --user-data-dir="$PROFILE_DIR" \
+  --class=FairinoHMI \
+  --password-store=basic \
+  --no-first-run \
+  --no-default-browser-check \
+  --disable-session-crashed-bubble \
+  --app="$HMI_URL" \
+  --start-maximized

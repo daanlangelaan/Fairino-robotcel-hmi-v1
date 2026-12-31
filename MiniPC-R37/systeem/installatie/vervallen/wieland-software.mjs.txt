@@ -1,0 +1,180 @@
+// Local, same-profile N9 software replacement. The only device operations
+// are the existing FR5 getters and receive-only status frames.
+import {execFileSync} from "node:child_process";
+import {setTimeout as wait} from "node:timers/promises";
+import {fileURLToPath} from "node:url";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {lstatSync as stat,readFileSync as file,writeFileSync as write,
+  mkdtempSync,copyFileSync,renameSync} from "node:fs";
+import {checkSnapshot,steady,validUpdateBank} from "./wieland-software-check.mjs";
+import {runtimeId,stage,exchange,verify} from "./hmi-files.mjs";
+import {cabinetPolicy} from "../hmi/n9-local-source.mjs";
+import {previousEiTest} from "../hmi/n9-ei-test.mjs";
+import {requireCondition as check} from "../hmi/m31-reader.mjs";
+import {readN9Stopped} from "../hmi/n9-fr5-context.mjs";
+import {originPair} from "../hmi/r37-origin.mjs";
+
+const source=fileURLToPath(new URL("../",import.meta.url));
+const root="/opt/fairino-robotcel-hmi", backups="/opt/fairino-hmi-backups";
+const profile="/etc/fairino-hmi-n9-session.json",env="/etc/fairino-hmi.env";
+const unit="/etc/systemd/system/fairino-hmi.service", mark="/.n9-diagnostics-only";
+const host="http://127.0.0.1:8787",service="fairino-hmi.service";
+const run=(bin,args,cwd=source)=>execFileSync(bin,args,{cwd,encoding:"utf8",timeout:20000}).trim();
+const missing=p=>!stat(p,{throwIfNoEntry:false});
+const summary=p=>createHash("sha256").update(file(p)).digest("hex");
+function idle(){
+  for(const p of [backups+"/n9-pending","/var/lib/fairino-hmi/n9-74600eeb-cabinet.pending",
+    "/run/fairino-hmi-n9-custody.sock","/run/fairino-hmi-n9-input.sock"])
+    check(missing(p),"Sessie of overgang aanwezig · "+p);
+  const old=previousEiTest();
+  check(!old||old.phase==="done","Onvoltooide EI-registratie");
+  for(const path of [profile,env,unit,root+mark])verify(path);
+  const q=cabinetPolicy(JSON.parse(file(profile)));
+  check(q.profile==="wieland" && q.crc+"\n"===file(root+mark,"utf8"),"Afwijkend lokaal N9-profiel");
+  return [profile,env,unit,root+mark].map(summary).join(".");
+}
+function setting(name){
+  const values=file(env,"utf8").split(/\r?\n/).filter(v=>v.startsWith(name+"="));
+  check(values.length<=1,"Dubbele instelling "+name);
+  return values[0]?.slice(name.length+1).replace(/^"|"$/g,"");
+}
+function serviceId() {
+  const s=Object.fromEntries(run("systemctl",["show",service,"-p",
+    "ActiveState,MainPID,NRestarts,InvocationID,User,FragmentPath,WorkingDirectory,NeedDaemonReload"])
+    .split("\n").map(v=>v.split("=")));
+  check(s.User==="fairino" && s.WorkingDirectory===root && s.FragmentPath===unit &&
+    s.NeedDaemonReload==="no" && s.ActiveState==="active" && Number(s.MainPID)>1 &&
+    s.NRestarts==="0" && /^[0-9a-f]{32}$/.test(s.InvocationID),"HMI-dienst niet stabiel of configuratie gewijzigd");
+  return s.InvocationID;
+}
+async function get(path) {
+  const res=await fetch(host+path,{redirect:"error",signal:AbortSignal.timeout(1300)});
+  check(res.ok,"HMI-antwoord "+res.status);
+  return res;
+}
+async function observe(mac,update,first,init=false){
+  const rows=[];
+  const id=serviceId(),start=performance.now();
+  while(performance.now()-start<8500){
+    let d;
+    try{d=await (await get("/api/registers")).json();}
+    catch(error){
+      if(!init || rows.length || error.cause?.code!=="ECONNREFUSED")throw error;
+    }
+    if(init && !rows.length && (!d || d.cell?.r37Origin?.state==="unknown" || !d.cell?.r37Origin)){
+      const c=d?.cell;
+      check(!c?.busy && !c?.motionReleased && !c?.startAllowed && !d?.machine?.running &&
+        !c?.n9Operation?.busy && !c?.n9Operation?.programControl &&
+        (!d?.controller?.rpcConnected || d.controller.programState===1) &&
+        (!c?.m31?.connected || validUpdateBank(c.m31)) &&
+        (!c?.wieland?.connected || (c.wieland.crc==="74600eeb" &&
+          (c.wieland.rawWords[0]&~2)===0x1338 && c.wieland.rawWords[1]===first.raw[1] &&
+          c.wieland.rawWords[2]===0x7c3f && c.wieland.rawWords[3]===1)),
+        "Afwijking tijdens initialisatie");
+      await wait(100);
+      continue;
+    }
+    const row=checkSnapshot(d,mac,Date.now(),update);
+    if(first)steady(first,row);
+    if(rows.length)steady(rows.at(-1),row);
+    rows.push(row);
+    if(rows.length>=6 && row.m>rows[0].m && row.w>rows[0].w && rows.some(r=>r.raw[0]!==row.raw[0])){
+      check(serviceId()===id,"HMI-dienst is tussentijds opnieuw gestart");
+      return {id,rows};
+    }
+    await wait(240);
+  }
+  throw Error("Geen verse complete statusreeks met N9-klokwisseling");
+}
+async function stopped(first) {
+  const st=await readN9Stopped({host:setting("FAIRINO_HOST"),rpcPort:Number(setting("FAIRINO_RPC_PORT")||20003),
+    signal:AbortSignal.timeout(1000)});
+  const pair=originPair(...st.frames);
+  check(pair.stop && pair.state===first.origin && Math.abs(pair.deviation-first.deviation)<=0.02 &&
+    pair.largestAxis===first.axis, "FR5-stand of stop gewijzigd");
+  return {at:Date.now(),frames:st.frames.map(f=>f[2]),state:st.programState,siStop:pair.stop,
+    deviation:pair.deviation,main:st.mainCode,sub:st.subCode};
+}
+// Source comparison is independent of the cabinet state. It does not
+// authorise a swap. Recheck the actual, staged bytes before stopping the HMI.
+const protectedSources=Object.freeze(["tools/start-hmi.mjs",...["n9-site-source","n9-ei-consent","n9-local-source",
+    "n9-local-power","n9-wieland-owner","n9-cabinet-journal","n9-service"].map(v=>"hmi/"+v+".mjs")]);
+export function compareSources(installed,candidate){
+  return protectedSources.filter(p=>summary(join(installed,p))!==summary(join(candidate,p)));
+}
+export function checkSameProfile(files){
+  check(files.length===0,"Wijziging van de bedienrechten of bijbehorende broncode · "+files.join(", ")+
+    ". De gewone softwarewissel behoudt het lokale profiel.");
+}
+async function main(){
+  if(process.argv[2]==="--compare-sources" && process.argv.length===3){
+    const files=compareSources(root,source);
+    checkSameProfile(files);
+    console.log("Bronnen van het bedienprofiel gelijk. Installatiestatus nog niet beoordeeld.");
+    return;
+  }
+  check(process.getuid()===0,"Lokaal beheer vereist");
+  for(const p of ["/opt",root,backups,root+"/hmi",root+"/tools"]) verify(p,true);
+  const config=idle(),mac=setting("M31_EXPECTED_MAC"),next=await runtimeId(source),old=await runtimeId(root);
+  check(setting("FAIRINO_HOST") && mac,"Kastidentiteit ontbreekt");
+  const profileChanges=compareSources(root,source);
+  if(process.argv[2]==="--read-only"){
+    console.log(JSON.stringify({old,next,profileChanges,observationOnly:true,...await observe(mac,false)})); return;
+  }
+  checkSameProfile(profileChanges);
+  check(process.argv[2]==="--install" && process.argv[3]===next && process.argv.length===4 &&
+    stat("/proc/self/fd/9",{throwIfNoEntry:false})?.isSymbolicLink() &&
+    run("readlink",["/proc/"+process.pid+"/fd/9"])==="/run/fairino-hmi-update.lock","Start via deploy-hmi.sh");
+  const receipt="/run/fairino-hmi-checked-"+next;
+  verify(receipt);
+  check(file(receipt,"utf8").trim()===next && Date.now()-stat(receipt).mtimeMs<1800000,
+    "Werkversie is niet volledig getest");
+  if(next===old){await observe(mac,true);console.log("Dezelfde werkversie draait al.");return;}
+  const backup=mkdtempSync(backups+"/wieland-software-"),candidate=backup+"/wissel";
+  console.log("Herstelmap "+backup);
+  const report={old,next,stage:"voorbereiding"};
+  const save=()=>{write(backup+"/overgang.json",JSON.stringify(report,null,2)+"\n",{mode:0o600});};
+  const guard=()=>check(idle()===config,"Configuratie of plaatselijk toezicht gewijzigd");
+  const down=()=>check(run("systemctl",["show","-p","ActiveState","--value",service])==="inactive",
+    "Oude HMI niet afgesloten");
+  stage(candidate,root+mark,mark);
+  checkSameProfile(compareSources(root,candidate));
+  check(await runtimeId(candidate)===next && summary(candidate+mark)===summary(root+mark),"Kandidaat wijkt af");
+  for(const p of [profile,env,unit])copyFileSync(p,backup+"/"+p.split("/").at(-1));
+  run("tar",["-C",root,"-czf",backup+"/vooraf.tar.gz","."]);
+  run("tar",["-C",root,"-dzf",backup+"/vooraf.tar.gz"]);
+  report.before=await observe(mac,false);
+  const first=report.before.rows.at(-1);
+  check(await runtimeId(root)===old && await runtimeId(source)===next && serviceId()===report.before.id,"Gewijzigde software");
+  guard();report.stage="vooraf";save();
+  run("systemctl",["stop",service]);
+  down();guard();
+  report.between=await stopped(first);
+  guard();down();exchange(root,candidate);
+  report.stage="gewisseld";save();
+  try{
+    check(await runtimeId(root)===next,"Wissel onvolledig");
+    run("sh",["tools/check-hmi-sync.sh"]);
+    guard();down();
+    report.recheck=await stopped(first);
+    guard();
+  } catch(e) {
+    down();exchange(root,candidate);
+    report.stage="oude bestanden hersteld, dienst gestopt";save();
+    throw e;
+  }
+  run("systemctl",["start",service]);
+  report.after=await observe(mac,true,first,true);
+  guard();
+  check(report.after.id!==report.before.id && await runtimeId(root)===next,"Dienstwissel niet bevestigd");
+  for(const path of ["index.html","app.js","service-view.mjs","styles.css"]){
+    const body=Buffer.from(await (await get("/"+path)).arrayBuffer());
+    check(body.equals(file(root+"/hmi/"+path)),"Afwijkende HMI-weergave · "+path);
+  }
+  renameSync(candidate,backup+"/vorige-versie");
+  report.stage="gecontroleerd";save();
+  console.log("Actief "+next+" · N9 en M31 bevestigd · profiel en instellingen behouden.");
+}
+if(process.argv[1]===fileURLToPath(import.meta.url))await main();
+

@@ -1,0 +1,77 @@
+#!/bin/sh
+set -u
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+deploy_script="$repo_root/tools/deploy-hmi.sh"
+close_hmi=/home/operator/.local/bin/close-fairino-hmi
+start_hmi=/home/operator/.local/bin/start-fairino-hmi
+
+notify() {
+  /usr/bin/notify-send "Fairino HMI bijwerken" "$1" >/dev/null 2>&1 || true
+}
+
+wait_after_failure() {
+  printf '\nUpdate niet voltooid. Controleer de melding hierboven en de toestand van de HMI.\n'
+  printf 'Druk op Enter om dit venster te sluiten... '
+  read -r answer
+}
+
+printf '\nFairino HMI veilig bijwerken\n'
+printf 'Workspace: %s\n\n' "$repo_root"
+printf 'De normale update controleert de stilstand en behoudt het huidige bedienprofiel.\n'
+if [ -f /etc/fairino-hmi-n9-session.json ] && grep -Eq '"profile"[[:space:]]*:[[:space:]]*"wieland"' /etc/fairino-hmi-n9-session.json; then
+  printf 'Huidige installatie met Wieland en ingeschakelde FR5. Gebruik hiervoor de normale update met Enter.\n'
+fi
+printf 'Daarna wordt een back-up gemaakt en de HMI-service opnieuw gestart.\n\n'
+
+if [ ! -x "$deploy_script" ]; then
+  printf 'FOUT: deployscript ontbreekt of is niet uitvoerbaar: %s\n' "$deploy_script" >&2
+  notify "Bijwerken mislukt: deployscript niet beschikbaar."
+  wait_after_failure
+  exit 1
+fi
+
+printf 'Alleen bij ter plaatse vastgestelde spanningsloze controller en fysiek geborgde robot en pneumatiek, typ UIT.\n'
+printf 'Staat de eigen FR5-schakelaar op 0 met DO16 nog hoog en blijft beweging fysiek verhinderd?\n'
+printf 'Typ dan LOKAAL UIT voor een update zonder kastvrijgave. K1 blijft aangestuurd.\n'
+printf 'N7 naar N9, uitsluitend diagnose met FR5 online en DO16 hoog? Typ N9.\n'
+printf 'N7 naar N9, uitsluitend diagnose met FR5 spanningsloos en onafhankelijk geborgd, M31 en Wieland online en alle uitgangen laag? Typ N9-UIT.\n'
+printf 'Bestaande N9-diagnose bijwerken met FR5 spanningsloos en onafhankelijk geborgd, M31 en Wieland online en alle uitgangen laag? Typ N9-BIJWERKEN.\n'
+printf 'Druk voor de normale update op Enter: '
+read -r mode || exit 1
+case "$mode" in
+  "") set -- ;;
+  UIT) set -- --isolated ;;
+  "LOKAAL UIT") set -- --controller-off ;;
+  N9) set -- --n9-diagnostics ;;
+  N9-UIT) set -- --n9-isolated ;;
+  N9-BIJWERKEN) set -- --n9-refresh-isolated ;;
+  *) printf 'Onbekende keuze. Update geannuleerd.\n'; exit 1 ;;
+esac
+/usr/bin/sudo "$deploy_script" "$@"
+status=$?
+if [ "$status" -ne 0 ]; then
+  notify "Update niet voltooid. Controleer de terminalmelding en de HMI-status."
+  wait_after_failure
+  exit "$status"
+fi
+
+printf '\nHMI is bijgewerkt. Het HMI-venster wordt opnieuw geopend...\n'
+if [ "$mode" = N9 ] || [ "$mode" = N9-UIT ] || [ "$mode" = N9-BIJWERKEN ]; then
+  notify "N9-diagnose bijgewerkt. De HMI blijft alleen-lezen."
+else
+  notify "HMI bijgewerkt. Het bedienvenster wordt opnieuw geopend."
+fi
+
+if [ -x "$close_hmi" ]; then
+  "$close_hmi" >/dev/null 2>&1 || true
+fi
+
+if [ -x "$start_hmi" ]; then
+  /usr/bin/setsid -f "$start_hmi" >/dev/null 2>&1 || true
+else
+  printf 'Start HMI handmatig: %s ontbreekt.\n' "$start_hmi" >&2
+fi
+
+/usr/bin/sleep 3

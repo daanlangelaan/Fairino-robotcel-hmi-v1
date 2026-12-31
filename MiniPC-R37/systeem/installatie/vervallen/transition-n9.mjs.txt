@@ -1,0 +1,551 @@
+// Called only by deploy-hmi.sh after the existing workspace checks.
+// A CLI flag alone never confirms a deployment or authorizes a field operation.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { chmod, chown, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { loadMotion } from "../hmi/r2-motion.mjs";
+import { fr5StopMessage } from "../hmi/fr5-standstill.mjs";
+import { n9DiagnosticCrc } from "../hmi/wieland-profile.mjs";
+import { requireCondition as check } from "../hmi/m31-reader.mjs";
+import {
+  checkHmi, checkM31, checkN9, observeTransition, planTransition, planRefresh, checkRefreshProfile,
+  isolatedPollWindow, checkIsolatedM31, checkNoControllerReply, observeIsolatedTransition,
+} from "./n9-transition-checks.mjs";
+
+import { approveSoftware, runtimeId, runtimePaths } from "./n9-software-refresh.mjs";
+
+// Explicit administrative choice only. No fallback between profiles on any failure.
+const routes = new Map([
+  ["--n9-recover-isolated", {isolated:true, repair:true, confirmation:"N9 UIT GEBORGD",
+    observe:observeIsolatedTransition, checkM31:checkIsolatedM31}],
+  ["--n9-diagnostics", {isolated:false, confirmation:"GEBORGD",
+    observe:observeTransition, checkHmi, checkM31}],
+  ["--n9-isolated", {isolated:true, confirmation:"N9 UIT GEBORGD",
+    observe:observeIsolatedTransition, checkM31:checkIsolatedM31}],
+  ["--n9-resume-software", {isolated:true, refresh:true, software:true, resume:true,
+    observe:observeIsolatedTransition, checkM31:checkIsolatedM31}],
+  ["--n9-refresh-software", {isolated:true, refresh:true, software:true,
+    observe:observeIsolatedTransition, checkM31:checkIsolatedM31}],
+  ["--n9-refresh-isolated", {isolated:true, refresh:true, confirmation:"N9 UIT GEBORGD",
+    observe:observeIsolatedTransition, checkM31:checkIsolatedM31}],
+]);
+
+const source = fileURLToPath(new URL("../",import.meta.url));
+const root = "/opt/fairino-robotcel-hmi";
+const backups = "/opt/fairino-hmi-backups";
+const pending = backups+"/n9-pending";
+const env = "/etc/fairino-hmi.env";
+const service = "fairino-hmi";
+const run = promisify(execFile);
+const control = (...args) => run("systemctl",[...args,service],{timeout:30000});
+async function invocation(expected) {
+  const {stdout}=await control("show","-p","MainPID,InvocationID,ActiveState,NRestarts");
+  const state=Object.fromEntries(stdout.trim().split("\n").map(line=>line.split("=")));
+  const id=state.InvocationID+"-"+state.MainPID;
+  check(state.ActiveState==="active" && /^[1-9]\d*$/.test(state.MainPID)
+    && /^[a-f0-9]{32}$/.test(state.InvocationID) && state.NRestarts==="0"
+    && (!expected || expected===id),"HMI-service herstart, inactief of onbekend");
+  return id;
+}
+const sync = path => run(source+"tools/check-hmi-sync.sh",[],{
+  env:{...process.env,FAIRINO_DEPLOY_ROOT:path},timeout:15000,
+});
+const stopped = async () => {
+  await control("stop");
+  const {stdout}=await control("show","-p","ActiveState","--value");
+  check(stdout.trim()==="inactive","Stop van HMI-service niet bevestigd");
+};
+
+async function firstStart(watch) {
+  const path="/run/fairino-hmi-n9-first-start.sock";
+  let used=false;
+  const listener=createServer(client=>{
+    client.on("error",()=>{});
+    if (used) return client.destroy();
+    used=true;
+    listener.close();
+    try { watch.guard(); client.end(n9DiagnosticCrc+"\n"); }
+    catch { client.destroy(); }
+  });
+  listener.listen(path);
+  await once(listener,"listening");
+  try {
+    await run("chown",["root:fairino",path]);
+    await chmod(path,0o660);
+    watch.guard();
+    const began=Date.now();
+    await control("start");
+    const deadline=performance.now()+4000;
+    while(!used && performance.now()<deadline) { watch.guard(); await delay(50); }
+    check(used,"Geen opstartcontrole van de nieuwe HMI ontvangen");
+    return began;
+  } finally { if (listener.listening) listener.close(); }
+}
+
+async function stageRuntime(path) {
+  const { readdir } = await import("node:fs/promises");
+  await mkdir(path,{mode:0o755});
+  // Keep the new runtime root-owned and non-writable by the service user.
+  // Without -p rsync applies the invoking user's umask after --chmod.
+  // Scope permissions to this new tree. Never change the process umask,
+  // previous runtime, protected archive or environment file.
+  await run("rsync",["-rR","-p","--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r",
+    ...runtimePaths,path+"/"],
+    {cwd:source,timeout:15000});
+  await chmod(path,0o755);
+  await chmod(path+"/tools/start_hmi_modbus.sh",0o755);
+  await writeFile(path+"/.n9-diagnostics-only",n9DiagnosticCrc+"\n",{flag:"wx",mode:0o644});
+  await chmod(path+"/.n9-diagnostics-only",0o644);
+  // A byte comparison as root cannot detect unreadable code or missing
+  // traversal rights on implied parents such as tools/ and deploy/.
+  async function checkTree(entry) {
+    const info=await lstat(entry);
+    const dir=info.isDirectory();
+    const expected=dir || entry===path+"/tools/start_hmi_modbus.sh" ? 0o755 : 0o644;
+    check((dir || (info.isFile() && info.nlink===1)) && info.uid===0 && info.gid===0
+      && (info.mode & 0o7777)===expected,
+      "Onveilige of onleesbare N9-runtime voor fairino · "+entry);
+    if (dir) for (const name of await readdir(entry)) await checkTree(entry+"/"+name);
+  }
+  await checkTree(path);
+  await sync(path);
+}
+
+async function checkViewerMarker() {
+  const marker=root+"/.n9-diagnostics-only";
+  const dir=await lstat(root);
+  const file=await lstat(marker);
+  check(dir.isDirectory() && dir.uid===0 && (dir.mode & 0o022)===0 &&
+    file.isFile() && file.nlink===1 && file.uid===0 && (file.mode & 0o7777)===0o644 &&
+    await readFile(marker,"utf8")===n9DiagnosticCrc+"\n",
+    "Bestaande N9-diagnosemarkering ontbreekt of wijkt af");
+}
+
+async function snapshot() {
+  const res=await fetch("http://127.0.0.1:8787/api/registers",{
+    cache:"no-store",redirect:"error",signal:AbortSignal.timeout(900),
+  });
+  check(res.ok,"HMI-status ontbreekt");
+  return res.json();
+}
+
+async function checkAtBoundary(route,watch,config,reference,instance,after=false,began=0) {
+  if (!route.isolated) return route.checkHmi(await snapshot(),config,reference,after);
+  // Both sides of a refresh must already have full N9 telemetry. The N7
+  // identity-mismatch exception applies only before an actual migration.
+  const ready=isolatedPollWindow(config,reference,after || route.refresh===true,began);
+  const deadline=performance.now()+4500;
+  for (;;) {
+    watch.guard();
+    await invocation(instance);
+    const requestStartedAt=Date.now();
+    const s=await snapshot();
+    if (route.refresh) checkRefreshProfile(s);
+    watch.guard();
+    check(performance.now()<deadline,"N9-UIT · geen nieuwe volledige FR5-meting binnen de wachttijd");
+    if (ready(s,Date.now(),performance.now(),requestStartedAt)) return;
+    await delay(125);
+  }
+}
+
+// The first HTTP listener, first field readings and first clock edge
+// have separate bounds. A pending FR5 poll never extends field freshness.
+async function verifyNewHmi(route,watch,config,reference,began,instance) {
+  let first, listening=false, initialAt, isolatedSeen=false;
+  let mAt, wAt, robotAt;
+  const isolatedReady=route.isolated && isolatedPollWindow(config,reference,true,began);
+  const deadline=performance.now()+8000;
+  while (performance.now()<deadline) {
+    watch.guard();
+    await invocation(instance);
+    let s;
+    const requestStartedAt=Date.now();
+    try {
+      s=await snapshot();
+      listening=true;
+      initialAt ??= performance.now();
+    } catch (error) {
+      if (listening || error.cause?.code !== "ECONNREFUSED") throw error;
+      await delay(100);
+      continue;
+    }
+    watch.guard();
+    if (route.refresh) checkRefreshProfile(s);
+    const c=s.cell, w=c?.wieland, m=c?.m31;
+    check(c?.diagnosticOnly===true && c.enabled===false && c.motionReleased===false
+      && c.busy===false && Object.values(c.permitted).every(v=>v===false),
+      "Nieuwe HMI niet uitsluitend lezend");
+    const now=Date.now();
+    const arrived=t=>Number.isSafeInteger(t) && t>=began && t<=now && now-t<1500;
+    check(!mAt || (m?.connected && m.measuredAt>=mAt),"M31-meting weggevallen of teruggelopen");
+    check(!wAt || (w?.connected && w.measuredAt>=wAt),"N9-meting weggevallen of teruggelopen");
+    // communicationAt is reconstructed on each GET as Date.now() minus
+    // ceil(monotonic age). An unchanged snapshot can round down by 1 ms.
+    check(!robotAt || c.power?.communicationAt>=robotAt-1,"FR5-meting weggevallen of teruggelopen");
+    if (m?.connected) {
+      check(arrived(m.measuredAt),"Oude eerste M31-meting");
+      route.checkM31(m,config);
+      mAt=m.measuredAt;
+    }
+    if (w?.connected) {
+      check(arrived(w.measuredAt),"Oude eerste N9-meting");
+      checkN9(w,reference);
+      wAt=w.measuredAt;
+    }
+    if (route.isolated) {
+      checkNoControllerReply(s);
+      check(c.power?.communicationAt===null ? c.power.code==="unknown"
+        : c.power?.communicationAt>=began && c.power.communicationAt<=now
+          && (m?.connected ? c.power.code==="off" : c.power.code==="unknown"),
+        "Oude of afwijkende FR5-meting bij N9-UIT");
+    } else if (s.connected || s.controller?.rpcConnected || s.controller?.programState!=null || c.power?.communicationAt!=null) {
+      check(s.connected===true && s.controller?.rpcConnected===true && s.controller.programState===1
+        && s.controller.error?.mainCode===0 && s.controller.error.subCode===0 && arrived(c.power?.communicationAt)
+        && s.coils?.length===6 && s.coils.every(b=>b.value===false) && s.machine?.faultCode===0,
+        fr5StopMessage(s.controller?.error?.mainCode,s.controller?.error?.subCode,
+          "Eerste FR5-status van nieuwe HMI ontbreekt of wijkt af"));
+      robotAt=Math.max(robotAt??0,c.power.communicationAt);
+    }
+    const initial = d=>d?.connected===false && d.error==="Nog geen geldige meting";
+    const age=performance.now()-initialAt;
+    if (route.isolated && !isolatedSeen) check(age<4500,"N9-UIT · geen eerste volledige FR5-meting");
+    const awaitingField=initial(w) || (w?.connected===false && w.error==="Wacht op wijziging Wieland-heartbeat") || initial(m);
+    if (!first && age<1500 && (awaitingField || (!route.isolated && c.power?.communicationAt==null))) {
+      check((initial(w) || w?.error==="Wacht op wijziging Wieland-heartbeat" || w?.connected===true)
+        && (initial(m) || m?.connected===true) && s.controller?.programState !== 2
+        && s.controller?.programState !== 3 && s.machine?.running===false, "Afwijkende eerste HMI-meting");
+    } else if (route.isolated && !isolatedReady(s,now,performance.now(),requestStartedAt)) {
+      // Both observations of the clock change must have complete status.
+      // Never use a pre-gap observation to finish the post-start check.
+      first=undefined;
+    } else {
+      if (route.isolated) isolatedSeen=true;
+      else route.checkHmi(s,config,reference,true);
+      check(w.measuredAt>=began && m.measuredAt>=began && c.power.communicationAt>=began,
+        "Verouderde terugmelding van vóór de HMI-start");
+      first ??= c;
+      if (w.measuredAt>first.wieland.measuredAt && m.measuredAt>first.m31.measuredAt
+        && w.alive!==first.wieland.alive) return;
+    }
+    await delay(125);
+  }
+  throw new Error("Nieuwe HMI zonder bevestigde N9-klokwisseling");
+}
+
+// Both paths use the same one-use socket and the same measured final state.
+async function completeStart(route,watch,config,reference,archive,unchanged,oldInstance) {
+  const began=await firstStart(watch);
+  watch.guard();
+  const instance=await invocation();
+  check(typeof oldInstance==='string' && !instance.startsWith(oldInstance.split('-')[0]+'-'),"Nieuwe HMI-sessie ontbreekt");
+  await verifyNewHmi(route,watch,config,reference,began,instance);
+  await sync(root);
+  await watch.checkpoint();
+  await checkAtBoundary(route,watch,config,reference,instance,true,began);
+  await invocation(instance);
+  await unchanged();
+  check(await readFile(pending,"utf8")===archive+"\n","Herstelmarkering gewijzigd");
+  watch.guard();
+  await unlink(pending);
+  watch.guard();
+  console.log("N9 74600EEB uitsluitend diagnose bevestigd. Geen kastopdracht of bewegingsvrijgave.");
+}
+
+async function recoverReadAccess(repair,route,config,updated,abort) {
+  const {archive}=repair;
+  const watch=route.observe(config,abort.signal);
+  let attempted=false;
+  try {
+    const reference=await watch.checkpoint();
+    check(reference.eventCounter===0 && reference.diagnosticWord===0xffff,
+      "N9-UIT herstel vereist het beoordeelde rustbeeld van de onderbroken overgang");
+    await repair.restoreAccess(watch,updated);
+    await watch.checkpoint();
+    await repair.assertStable(true);
+    watch.guard();
+    attempted=true;
+    await completeStart(route,watch,config,reference,archive,async()=>{
+      await repair.assertStable(true);
+      watch.guard();
+    },repair.id);
+  } catch (error) {
+    if (attempted) {
+      try { await stopped(); }
+      catch { console.error("LET OP! Stop van de HMI-service onbevestigd."); }
+      await writeFile(pending,archive+"\n",{mode:0o600,flag:"wx"}).catch(e=>{
+        if(e.code!=="EEXIST") throw e;
+      });
+    }
+    console.error("N9-herstel afgebroken. Geen automatische hervatting. Herstelarchief "+archive);
+    throw error;
+  } finally { await watch.close(); }
+}
+
+async function localConfirmation(route,repair,abort) {
+  const ui=createInterface({input:process.stdin,output:process.stdout});
+  let answer;
+  try {
+    if (route.isolated) {
+      if (repair) {
+        console.log("N9-UIT · herstel leesrechten van de geïnstalleerde HMI en bewaakte start.");
+        console.log("Uitsluitend diagnose. De M31 en Wieland blijven aan. Geen wijziging van instellingen.");
+      } else if (route.refresh) {
+        console.log("N9 naar N9 · HMI bijwerken. De HMI opent in diagnose. Instellingen blijven behouden.");
+        console.log("M31 en Wieland blijven aan. De aparte lokale EI-proef wordt hier niet geactiveerd.");
+      } else console.log("N9-UIT · N7 naar N9 · uitsluitend diagnose. M31 en Wieland moeten online zijn.");
+      console.log("Bevestig alleen als de FR5 ter plaatse aantoonbaar spanningsloos is en onafhankelijk");
+      console.log("van K1 tegen inschakelen geborgd blijft. Alle 16 M31-uitgangen moeten laag zijn.");
+    } else {
+      console.log("N7 naar N9 · FR5 online · uitsluitend diagnose.");
+      console.log("Alleen DO16 hoog vereist.");
+    }
+    console.log("De updater schrijft geen uitgangen. K1-contactstand onbekend.");
+    console.log("Bevestig alleen als robot en pneumatiek onafhankelijk fysiek geborgd blijven en de");
+    console.log("M31-uitgangen bij verbindingsonderbreking ter plaatse zijn beoordeeld voor deze overgang.");
+    if (repair || route.refresh) {
+      // No automatic correction. An empty line always cancels. No device
+      // connections, changes or approvals exist before an exact answer.
+      console.log("Laat Shift los voor het cijfer 9. Een lege regel met Enter annuleert.");
+      for (let attempt=0;attempt<4;attempt++) {
+        answer=await ui.question("Typ "+route.confirmation+" en druk op Enter > ",{signal:abort.signal});
+        if (!answer || answer===route.confirmation) break;
+        console.log("Tekst wijkt af. Er is niets bevestigd. Controleer het cijfer 9 en de spaties.");
+      }
+      check(answer===route.confirmation,answer ? "Bevestiging komt niet overeen" : "Lokaal geannuleerd");
+    } else {
+      answer=await ui.question("Typ "+route.confirmation+" en druk op Enter. Een lege regel annuleert. ",{signal:abort.signal});
+    }
+  } finally { ui.close(); }
+  return answer===route.confirmation;
+}
+
+// Manual continuation of a software-only refresh interrupted after the old
+// starter was archived, before the runtime directories were exchanged.
+// The old process must be unambiguously gone; do not clear a failed unit,
+// remove the pending marker or run a previous/partially staged application.
+async function resumeStoppedRefresh(route, original, info, approval, config, abort) {
+  const absent = async path => {
+    try { await lstat(path); } catch(e) { if (e.code==="ENOENT") return; throw e; }
+    throw new Error("Onverwachte bestaande toestand: "+path);
+  };
+  const protectedEntry = async (path,mode,dir=false) => {
+    const s=await lstat(path);
+    check(s.uid===0 && (s.mode & 0o7777)===mode && (dir ? s.isDirectory() : s.isFile() && s.nlink===1),
+      "Afwijkend N9-herstelbestand "+path);
+  };
+  const data = await readFile(pending,"utf8");
+  check(/^\/opt\/fairino-hmi-backups\/n9-naar-n9-[a-zA-Z0-9]{6}\n$/.test(data),"Onbekende N9-herstelmap");
+  const archive=data.trim(), previous=archive+"/previous", staged=archive+"/staged";
+  const old=archive+"/previous-starter", saved=archive+"/software-approval.json";
+  const code=root+"/tools/start-hmi.mjs", record="/var/lib/fairino-hmi/n9-74600eeb-ei-once";
+  const sameSettings = async () => {
+    const s=await lstat(env);
+    check(s.ino===info.ino && s.dev===info.dev && s.ctimeMs===info.ctimeMs && s.isFile()
+      && await readFile(env,"utf8")===original && await readFile(archive+"/fairino-hmi.env","utf8")===original,
+      "N9-instellingen verschillen van de aangevangen wissel");
+    await checkViewerMarker();
+    await protectedEntry(pending,0o600);
+    check(await readFile(pending,"utf8")===data,"N9-herstelmarkering gewijzigd");
+    await absent(record);
+  };
+  const status = async expected => {
+    const {stdout}=await control("show","-p",
+      "MainPID,ControlPID,ExecMainPID,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,InvocationID,NRestarts,ControlGroup");
+    const s=Object.fromEntries(stdout.trimEnd().split("\n").map(line=>line.split("=")));
+    const id=s.InvocationID+"-"+s.ExecMainPID;
+    check(s.ActiveState==="failed" && s.SubState==="failed" && s.Result==="exit-code"
+      && s.ExecMainCode==="1" && s.ExecMainStatus==="1" && s.MainPID==="0" && s.ControlPID==="0"
+      && s.NRestarts==="0" && s.ControlGroup==="" && /^[0-9a-f]{32}-[1-9]\d*$/.test(id)
+      && (!expected || expected===id),"Gestopte N9-dienst met afsluitfout niet bevestigd");
+    await absent("/proc/"+s.ExecMainPID);
+    const listener=await run("ss",["-Hltn","sport = :8787"],{timeout:1500});
+    check(listener.stdout.trim()==="","HMI-poort is in gebruik");
+    return id;
+  };
+  const validate = async () => {
+    const base=await lstat(backups);
+    check(base.isDirectory() && base.uid===0 && !(base.mode&0o022) && (base.mode&1) &&
+      base.dev===(await lstat(root)).dev,"Beschermde herstelmap ontbreekt");
+    await protectedEntry(archive,0o700,true);
+    await protectedEntry(staged,0o755,true);
+    await protectedEntry(old,0o644);
+    await protectedEntry(saved,0o600);
+    await protectedEntry(archive+"/fairino-hmi.env",0o600);
+    await protectedEntry(staged+"/.n9-diagnostics-only",0o644);
+    check(await readFile(staged+"/.n9-diagnostics-only","utf8")===n9DiagnosticCrc+"\n","Stagingprofiel gewijzigd");
+    await sameSettings();
+    await absent(previous);
+    await absent(code);
+    const before=JSON.parse(await readFile(saved,"utf8"));
+    check(before.action==="N9-SOFTWARE" && before.crc===n9DiagnosticCrc && Number.isFinite(Date.parse(before.at))
+      && before.digest===await runtimeId(staged),"Onderbroken N9-pakket niet herkenbaar");
+    check(approval.action===before.action && approval.crc===before.crc &&
+      approval.digest===await runtimeId(source),"HMI-bron gewijzigd");
+    check((await readFile(old)).equals(await readFile(staged+"/tools/start-hmi.mjs")),"Afwijkende N9-starter");
+  };
+  await validate();
+  const id=await status();
+  const attempt=await mkdtemp(archive+"/repair-");
+  await writeFile(attempt+"/approval.json",JSON.stringify({approval,previousInstance:id})+"\n",{mode:0o600,flag:"wx"});
+  const replacement=attempt+"/runtime";
+  await stageRuntime(replacement);
+  check(await runtimeId(replacement)===approval.digest,"Herstelversie wijkt af");
+  const watch=route.observe(config,abort.signal);
+  let starting=false;
+  console.log("Herstelarchief "+archive);
+  try {
+    const ref=await watch.checkpoint();
+    check(ref.eventCounter===0 && ref.diagnosticWord===0xffff,"N9-rustbeeld gewijzigd na de onderbreking");
+    await validate();
+    await status(id);
+    await watch.checkpoint();
+    await sameSettings();
+    watch.guard();
+    await rename(root,previous);
+    await rename(old,previous+"/tools/start-hmi.mjs");
+    watch.guard();
+    await rename(replacement,root);
+    await sync(root);
+    await sameSettings();
+    await watch.checkpoint();
+    await status(id);
+    watch.guard();
+    starting=true;
+    await completeStart(route,watch,config,ref,archive,async()=>{
+      await sameSettings();
+      check(await runtimeId(root)===approval.digest,"Geplaatste N9-versie wijkt af");
+      watch.guard();
+    },id);
+  } catch(e) {
+    if (starting) {
+      try { await stopped(); } catch { console.error("Controleer stopstatus HMI-dienst"); }
+      await writeFile(pending,data,{mode:0o600,flag:"wx"}).catch(err=>{ if(err.code!=="EEXIST") throw err; });
+    }
+    throw e;
+  } finally { await watch.close(); }
+}
+
+async function main() {
+  const route=routes.get(process.argv[2]);
+  check(route && process.getuid()===0 && process.argv.length===3 && (route.software || process.stdin.isTTY)
+    && await readlink("/proc/self/fd/9")==="/run/fairino-hmi-update.lock",
+    "Beheerde HMI-updater vereist, lokale routes vereisen een terminal");
+  const abort=new AbortController();
+  for (const name of ["SIGHUP","SIGINT","SIGTERM"])
+    process.on(name,()=>abort.abort(new Error("Overgang onderbroken")));
+  const info=await lstat(env);
+  check(info.isFile() && info.uid===0 && (info.mode & 0o022)===0 && (await lstat(root)).isDirectory(),
+    "Controleer lokaal installatiepad en beschermd instellingenbestand");
+  const repair=route.repair && await (await import("./n9-permission-recovery.mjs")).inspectPermissionFailure(sync);
+  const original=repair ? repair.original : await readFile(env,"utf8");
+  let approval;
+  if (route.software) {
+    check(route.refresh && route.isolated && !repair && n9DiagnosticCrc==="74600eeb",
+      "Alleen dezelfde N9-diagnoseversie mag op afstand worden bijgewerkt");
+    approval=await approveSoftware(source,abort.signal);
+    console.log("Eenmalig softwareakkoord via beheerverbinding ontvangen voor "+approval.digest);
+  }
+  const confirmed=route.software ? !!approval : await localConfirmation(route,repair,abort);
+  const prepare=route.refresh ? planRefresh : planTransition;
+  const {config,updated}=prepare(original,confirmed,await loadMotion());
+  if (route.refresh) await checkViewerMarker();
+  if (route.resume) {
+    check(route.software && route.isolated && route.refresh && original===updated,"Alleen N9-softwareherstel");
+    return resumeStoppedRefresh(route,original,info,approval,config,abort);
+  }
+  if (repair) {
+    check(updated===repair.current,"Huidige N9-configuratie past niet bij het N7-archief");
+    return recoverReadAccess(repair,route,config,updated,abort);
+  }
+  await mkdir(backups,{recursive:true,mode:0o755});
+  const base=await lstat(backups);
+  check(base.isDirectory() && base.uid===0 && (base.mode & 0o022)===0 && (base.mode & 1)!==0
+    && base.dev===(await lstat(root)).dev, "Geen beschermde herstelmap op hetzelfde volume");
+  const archive=await mkdtemp(backups+(route.refresh ? "/n9-naar-n9-" : "/n7-naar-n9-"));
+  const staged=archive+"/staged";
+  const temporary=env+".n9-"+process.pid;
+  let touched=false, keepTemp=false;
+  const watch=route.observe(config,abort.signal);
+  const unchanged=async expected=>{
+    if (route.refresh) {
+      await checkViewerMarker();
+      const current=await lstat(env);
+      check(current.isFile() && current.ino===info.ino && current.dev===info.dev
+        && current.uid===info.uid && current.gid===info.gid && current.mode===info.mode
+        && current.ctimeMs===info.ctimeMs,"Bestaande N9-instellingen vervangen of gewijzigd");
+    }
+    check(await readFile(env,"utf8")===expected,"Instellingen tussentijds gewijzigd");
+    watch.guard();
+  };
+  try {
+    const reference=await watch.checkpoint();
+    const oldInstance=await invocation();
+    await checkAtBoundary(route,watch,config,reference,oldInstance);
+    await stageRuntime(staged);
+    if (route.software) {
+      check(original===updated && approval.digest===await runtimeId(staged),
+        "HMI-pakket of instellingen wijken af van het softwareakkoord");
+      await writeFile(archive+"/software-approval.json",JSON.stringify(approval)+"\n",
+        {mode:0o600,flag:"wx"});
+    }
+    await writeFile(archive+"/fairino-hmi.env",original,{mode:0o600,flag:"wx"});
+    if (!route.refresh) {
+      await writeFile(temporary,updated,{mode:0o600,flag:"wx"});
+      keepTemp=true;
+      await chown(temporary,info.uid,info.gid);
+      await chmod(temporary,info.mode & 0o777);
+    }
+    await watch.checkpoint();
+    await checkAtBoundary(route,watch,config,reference,oldInstance);
+    await invocation(oldInstance);
+    await unchanged(original);
+    // Remove the old entry point first. Its process remains up until stop,
+    // but even a reboot before the tree swap cannot relaunch the old code.
+    await rename(root+"/tools/start-hmi.mjs",archive+"/previous-starter");
+    touched=true;
+    await writeFile(pending,archive+"\n",{mode:0o600,flag:"wx"});
+    console.log("Herstelarchief "+archive);
+    await stopped();
+    await watch.checkpoint();
+    await unchanged(original);
+    await rename(root,archive+"/previous");
+    await rename(archive+"/previous-starter",archive+"/previous/tools/start-hmi.mjs");
+    watch.guard();
+    await rename(staged,root);
+    await sync(root);
+    await watch.checkpoint();
+    await unchanged(original);
+    if (!route.refresh) {
+      await rename(temporary,env);
+      keepTemp=false;
+    }
+    await watch.checkpoint();
+    await unchanged(updated);
+    await completeStart(route,watch,config,reference,archive,()=>unchanged(updated),oldInstance);
+  } catch (error) {
+    if (touched) {
+      console.error("HMI-overgang afgebroken. Geen automatische terugval. Herstelarchief "+archive);
+      try { await stopped(); }
+      catch { console.error("LET OP! Stop van de HMI-service onbevestigd."); }
+      await writeFile(pending,archive+"\n",{mode:0o600,flag:"wx"}).catch(e=>{
+        if(e.code!=="EEXIST") throw e;
+      });
+    } else {
+      await rm(archive,{recursive:true,force:true});
+    }
+    throw error;
+  } finally {
+    await watch.close();
+    if (keepTemp) await unlink(temporary);
+  }
+}
+
+main().catch(error=>{
+  console.error("N9-overgang geweigerd · "+error.message);
+  process.exitCode=3;
+});

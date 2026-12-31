@@ -1,0 +1,273 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+deploy_root=${FAIRINO_DEPLOY_ROOT:-/opt/fairino-robotcel-hmi}
+live_api_url=${FAIRINO_LIVE_API_URL:-http://127.0.0.1:8787/api/registers}
+backup_root=${FAIRINO_BACKUP_ROOT:-/opt/fairino-hmi-backups}
+service_name=${FAIRINO_HMI_SERVICE:-fairino-hmi}
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run this deployment with sudo: sudo ./tools/deploy-hmi.sh" >&2
+  exit 2
+fi
+
+for command_name in awk curl diff node npm rsync systemctl tar; do
+  if ! command -v "$command_name" >/dev/null 2>&1; then
+    echo "Required command is missing: $command_name" >&2
+    exit 2
+  fi
+done
+
+if ! getent passwd fairino >/dev/null 2>&1; then
+  echo "Required service account is missing: fairino" >&2
+  exit 2
+fi
+
+if [ ! -f "$repo_root/hmi/server.mjs" ] || [ ! -f "$repo_root/package.json" ]; then
+  echo "Workspace does not contain the expected HMI source files." >&2
+  exit 2
+fi
+
+maintenance=${1:-}
+case "$maintenance" in
+  ""|--isolated|--controller-off|--n9-diagnostics|--n9-isolated|--n9-refresh-isolated|--n9-refresh-software|--n9-resume-software|--n9-recover-isolated) ;;
+  *) echo "Usage: sudo ./tools/deploy-hmi.sh [--isolated | --controller-off | --n9-diagnostics | --n9-isolated | --n9-refresh-isolated | --n9-refresh-software | --n9-resume-software | --n9-recover-isolated]" >&2; exit 2 ;;
+esac
+if [ "$#" -gt 1 ]; then exit 2; fi
+
+# Serialize all local updates. A partial transition must be reviewed before
+# another invocation can replace files or start the old runtime.
+if [ "$deploy_root" = /opt/fairino-robotcel-hmi ]; then
+  exec 9>/run/fairino-hmi-update.lock
+  flock -n 9 || { echo "Er loopt al een HMI-update." >&2; exit 3; }
+  if [ "$maintenance" = --n9-recover-isolated ] || [ "$maintenance" = --n9-resume-software ]; then
+    # Both manual recovery paths require a matching protected archive.
+    # Neither route permits another standard installation over a pending one.
+    [ -f /opt/fairino-hmi-backups/n9-pending ] || {
+      echo "Geen onderbroken N9-installatie om te herstellen." >&2; exit 3;
+    }
+  elif [ -e /opt/fairino-hmi-backups/n9-pending ] || [ -L /opt/fairino-hmi-backups/n9-pending ]; then
+    echo "Onvoltooide N9-overgang. Controleer het herstelarchief. Geen automatische hervatting." >&2
+    exit 3
+  fi
+fi
+
+echo "Running workspace checks..."
+wieland_id=
+if [ -z "$maintenance" ] && [ "$deploy_root" = /opt/fairino-robotcel-hmi ] &&
+    { [ -e "$deploy_root/.n9-diagnostics-only" ] || [ -e /etc/fairino-hmi-n9-session.json ]; }; then
+  # The ordinary online installer must not chown a protected N9 site to
+  # the service account. Keep isolated/diagnosis transitions separate.
+  if [ "$service_name" != fairino-hmi ] || [ "$backup_root" != /opt/fairino-hmi-backups ] ||
+     [ "$live_api_url" != http://127.0.0.1:8787/api/registers ] ||
+     [ -n "${FAIRINO_ENV_FILE:-}${FAIRINO_HOST:-}${FAIRINO_RPC_PORT:-}" ]; then
+    echo "De gewone N9-wissel gebruikt de lokale installatie en haar bestaande instellingen." >&2
+    exit 3
+  fi
+  wieland_id=$(cd "$repo_root"; node --input-type=module -e 'import {runtimeId} from "./tools/hmi-files.mjs";console.log(await runtimeId("."));')
+  "$repo_root/tools/check-wieland-update.sh" --reuse
+elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+  # Test with the invoking user's toolchain, never as the live service.
+  runuser -u "$SUDO_USER" -- env HMI_BRIDGE_MODE=mock HMI_CAMERA_ENABLED=0 HMI_BIND_HOST=127.0.0.1 \
+    LUA_BIN="$repo_root/tmp/r2-tools/lua5.4" npm_config_offline=true npm --prefix "$repo_root" run check
+else
+  npm --prefix "$repo_root" run check
+fi
+
+status_file=$(mktemp)
+trap 'rm -f "$status_file"' EXIT HUP INT TERM
+
+# These are separate, explicit maintenance states. A failed RPC never
+# selects the isolated procedure. Do not infer isolation from a network error.
+if [ -n "$maintenance" ]; then
+  if [ "$deploy_root" != /opt/fairino-robotcel-hmi ] || [ "$service_name" != fairino-hmi ] ||
+     [ "$live_api_url" != http://127.0.0.1:8787/api/registers ]; then
+    echo "De onderhoudscontrole geldt uitsluitend voor de lokale MiniPC." >&2
+    exit 3
+  fi
+  if [ "$maintenance" = --n9-diagnostics ] || [ "$maintenance" = --n9-isolated ] ||
+     [ "$maintenance" = --n9-refresh-isolated ] || [ "$maintenance" = --n9-refresh-software ] || [ "$maintenance" = --n9-resume-software ] || [ "$maintenance" = --n9-recover-isolated ]; then
+    if [ "$backup_root" != /opt/fairino-hmi-backups ] ||
+       [ "${FAIRINO_ENV_FILE:-/etc/fairino-hmi.env}" != /etc/fairino-hmi.env ]; then
+      echo "N9 vereist de vaste lokale instellingen en herstelmap." >&2
+      exit 3
+    fi
+    rm -f "$status_file"
+    trap - EXIT HUP INT TERM
+    exec node "$repo_root/tools/transition-n9.mjs" "$maintenance"
+  elif [ "$maintenance" = --controller-off ]; then
+    node "$repo_root/tools/check-hmi-maintenance.mjs" "$maintenance" --before
+  else
+    node "$repo_root/tools/check-hmi-maintenance.mjs" "$maintenance"
+  fi
+else
+  controller_host=${FAIRINO_HOST:-}
+  rpc_port=${FAIRINO_RPC_PORT:-}
+  environment_file=${FAIRINO_ENV_FILE:-/etc/fairino-hmi.env}
+
+  read_environment_value() {
+    setting_name=$1
+    [ -r "$environment_file" ] || return 1
+    awk -F= -v name="$setting_name" '
+      $1 == name {
+        value = substr($0, index($0, "=") + 1)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+        gsub(/^"|"$/, "", value)
+        print value
+        exit
+      }
+    ' "$environment_file"
+  }
+
+  if [ -z "$controller_host" ]; then
+    controller_host=$(read_environment_value FAIRINO_HOST || true)
+  fi
+  if [ -z "$rpc_port" ]; then
+    rpc_port=$(read_environment_value FAIRINO_RPC_PORT || true)
+  fi
+  rpc_port=${rpc_port:-20003}
+
+  # The API can be the component being repaired. Use it only as a last-resort
+  # source for the controller address; the normal deployment gate is the
+  # direct Fairino RPC program-state query below.
+  : >"$status_file"
+  if [ -z "$controller_host" ]; then
+    if ! curl --fail --silent --show-error --max-time 10 "$live_api_url" >"$status_file"; then
+      echo "Deployment refused: neither service configuration nor live HMI API provides the controller address." >&2
+      exit 3
+    fi
+    controller_host=$(node -e '
+      const fs = require("node:fs");
+      const snapshot = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      const host = String(snapshot.endpoint || "").split(":")[0];
+      if (!host) process.exit(1);
+      process.stdout.write(host);
+    ' "$status_file")
+  fi
+
+  if [ -z "$controller_host" ]; then
+    echo "Deployment refused: the controller address is unavailable for the direct safety check." >&2
+    exit 3
+  fi
+
+  case "$rpc_port" in
+    ''|*[!0-9]*)
+      echo "Deployment refused: invalid Fairino RPC port: $rpc_port" >&2
+      exit 3
+      ;;
+  esac
+
+  echo "Checking controller program state directly at $controller_host:$rpc_port..."
+  program_state=$(node --input-type=module -e '
+    const { pathToFileURL } = await import("node:url");
+    const moduleUrl = pathToFileURL(process.argv[1]).href;
+    const { FairinoRpcClient } = await import(moduleUrl);
+    const client = new FairinoRpcClient({
+      host: process.argv[2],
+      port: Number(process.argv[3]),
+      timeout: 3000,
+      verifyDelayMs: 0,
+    });
+    try {
+      process.stdout.write(String(await client.getProgramState()));
+    } catch (error) {
+      console.error("Update geweigerd · " + error.message);
+      process.exitCode = 3;
+    }
+  ' "$repo_root/hmi/fairino-rpc.mjs" "$controller_host" "$rpc_port")
+
+  if [ "$program_state" -ne 1 ]; then
+    echo "Deployment refused: controller program state is $program_state, not stopped (1)." >&2
+    exit 3
+  fi
+  echo "FR5-programma gestopt (1). De overige installatiecontroles volgen."
+fi
+
+if [ -n "$wieland_id" ]; then
+  # Reached only after the standard direct RPC has confirmed stopped (1).
+  node "$repo_root/tools/wieland-software.mjs" --install "$wieland_id"
+  exit 0
+fi
+
+timestamp=$(date +%Y%m%d_%H%M%S)
+install -d -m 0755 "$backup_root"
+if [ -d "$deploy_root/hmi" ]; then
+  echo "Backing up current deployed runtime..."
+  tar -C "$deploy_root" -czf "$backup_root/hmi-runtime-$timestamp.tar.gz" \
+    hmi tests deploy/systemd package.json package-lock.json tools/start-hmi.mjs \
+    tools/start_hmi_modbus.sh tools/start_hmi_modbus.ps1
+fi
+
+if [ -n "$maintenance" ]; then
+  # Stop serving the old control routes before replacing assets. Recheck
+  # with the old process stopped. On failure leave the service stopped.
+  systemctl stop "$service_name"
+  node "$repo_root/tools/check-hmi-maintenance.mjs" "$maintenance"
+fi
+
+install -d -m 0755 "$deploy_root/hmi" "$deploy_root/tests" "$deploy_root/tools" "$deploy_root/deploy/systemd"
+rsync -a --delete "$repo_root/hmi/" "$deploy_root/hmi/"
+rsync -a --delete "$repo_root/tests/" "$deploy_root/tests/"
+rsync -a --delete "$repo_root/deploy/systemd/" "$deploy_root/deploy/systemd/"
+rsync -a "$repo_root/package.json" "$repo_root/package-lock.json" "$deploy_root/"
+rsync -a \
+  "$repo_root/tools/start-hmi.mjs" \
+  "$repo_root/tools/start_hmi_modbus.sh" \
+  "$repo_root/tools/start_hmi_modbus.ps1" \
+  "$deploy_root/tools/"
+
+# Legacy maintenance paths must preserve the ownership required by localPolicy.
+runtime_owner=fairino:fairino
+if [ "$deploy_root" = /opt/fairino-robotcel-hmi ] && [ -f "$deploy_root/.n9-diagnostics-only" ]; then
+  runtime_owner=root:root
+fi
+chown -R "$runtime_owner" \
+  "$deploy_root/hmi" \
+  "$deploy_root/tests" \
+  "$deploy_root/tools" \
+  "$deploy_root/deploy" \
+  "$deploy_root/package.json" \
+  "$deploy_root/package-lock.json"
+chmod -R u=rwX,go=rX \
+  "$deploy_root/hmi" \
+  "$deploy_root/tests" \
+  "$deploy_root/tools" \
+  "$deploy_root/deploy"
+chmod 0644 "$deploy_root/package.json" "$deploy_root/package-lock.json"
+chmod 0755 "$deploy_root/tools/start_hmi_modbus.sh"
+
+if [ -n "$maintenance" ]; then
+  "$repo_root/tools/check-hmi-sync.sh"
+  systemctl start "$service_name"
+else
+  echo "Restarting $service_name..."
+  systemctl restart "$service_name"
+fi
+
+attempt=0
+while [ "$attempt" -lt 15 ]; do
+  if curl --fail --silent --show-error --max-time 5 "$live_api_url" >"$status_file"; then
+    break
+  fi
+  attempt=$((attempt + 1))
+  sleep 1
+done
+
+if [ "$attempt" -ge 15 ]; then
+  echo "Deployment completed, but the HMI API did not become ready." >&2
+  systemctl status "$service_name" --no-pager --full || true
+  exit 4
+fi
+
+"$repo_root/tools/check-hmi-sync.sh"
+if [ "$maintenance" = --controller-off ]; then
+  node "$repo_root/tools/check-hmi-maintenance.mjs" "$maintenance" --after
+fi
+node -e '
+  const fs = require("node:fs");
+  const snapshot = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  console.log(`Live HMI: mode=${snapshot.mode}, connected=${snapshot.connected}, endpoint=${snapshot.endpoint}`);
+' "$status_file"
+echo "Deployment completed. Backup: $backup_root/hmi-runtime-$timestamp.tar.gz"

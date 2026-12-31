@@ -1,0 +1,160 @@
+// One local cabinet. Dry control and supervised pneumatic service are exclusive. The display, HTTP request, Power
+// profile and a previously recorded EI test cannot grant this authority.
+// The ordinary stopped-FR5 checks and the live N9 transactions still run.
+import {guardedAir,localAirProof} from "./n9-air-owner.mjs";
+import {stopProcessImage} from "./n9-cabinet.mjs";
+import {localPowerOwner} from "./n9-local-power.mjs";
+import {cabinetJournal} from "./n9-cabinet-journal.mjs";
+import {cabinetPolicy} from "./n9-local-source.mjs";
+import {inputs as I} from "./m31-map.generated.mjs";
+import {requireCondition as check,maxAge} from "./m31-reader.mjs";
+// DI12 observes the supply before V1. Only a stop reserved by this owner
+// may observe both values. Neither the browser nor an external owner can
+// declare a completed stop or use this as a permit for Start or reset.
+const owners=new WeakSet(), stops=new WeakSet(), starts=new WeakSet();
+export const localAirOwner=owner=>owners.has(owner) && !!owner.valves;
+export function localAirPermit(cap,action){
+  if(!(action==="newStart"?starts:stops).has(cap) || cap.request.action!==action || cap.signal.aborted)return false;
+  return localAirProof(cap.current(),cap.request.session,cap.request.counter);
+}
+export const localStopOwner=owner=>owners.has(owner);
+export const localStopPermit=cap=>stops.has(cap) && !cap.signal.aborted && !!cap.current();
+const controlled=(a,p)=>a==="newStart" && p==="powered" || a==="releaseStop" && p==="released"
+  || a==="reset" && p==="held";
+const live=(x,t)=>x?.connected===true && Number.isFinite(x.checkedAt) &&
+  x.checkedAt<=t && t-x.checkedAt<maxAge;
+export function localWielandOwner(options) {
+  const {checkStart,controller,supervision,readStopped,directory,invocation}=options;
+  const cfg=cabinetPolicy(options.cfg);
+  check(cfg.profile==="wieland" && [checkStart,controller,supervision].every(f=>typeof f==="function"),
+    "Wieland-bediening vereist de plaatselijke dienst");
+  const power=localPowerOwner(options);
+  const {session,signal,cancel,program}=power;
+  const seen=new Set();
+  let active,m,w,onLoss;
+  // Only for the wording on the protected local terminal, never a permit.
+  if(cfg.maintenance==="closedCell")supervision.displaySupply?.(()=>{
+    const now=performance.now();
+    if(signal.aborted || !live(m,now) || !live(w,now) || !Number.isInteger(w.eventCounter))return;
+    const di12=m.di?.[I.DI_AIR_PRESSURE_OK];
+    if(typeof di12==="boolean")return {di12,counter:w.eventCounter};
+  });
+  const air=guardedAir(options,cfg,power,()=>{
+    const now=performance.now();
+    return !active && live(m,now) && live(w,now) && w.s0Ok && !w.fault && w.activeLocked &&
+      w.passiveClosed && !w.access && !w.unlockCommand && w.si && w.act && w.ei &&
+      w.stopIdle===true && !w.stopEcho && !w.stopLatched && m.di?.[I.DI_AIR_PRESSURE_OK]===true ? w : undefined;
+  });
+  function withdraw(){
+    air?.withdraw();
+    if(active)active.lost=true;
+    onLoss?.();
+  }
+  supervision.onWithdrawal?.(withdraw);
+  function observe(remote,plc) {
+    if(remote)m=remote;
+    if(plc)w=plc;
+    supervision.checkDisplay?.();
+    power.observe();
+    if(active && !proof(active.req))active.lost=true;
+  }
+  function issue(s,starting=false) {
+    const now=performance.now();
+    if(signal.aborted || active?.lost)return "Onderbroken. Controleer de installatie.";
+    if(!live(m,now) || !live(w,now) || w.eventCounter!==s.counter || !w.s0Ok ||
+      w.fault || !w.activeLocked || !w.passiveClosed || w.access || w.unlockCommand)
+      return "Controleer de actuele Wieland- en M31-terugmelding.";
+    const supply=m.di?.[I.DI_AIR_PRESSURE_OK];
+    if(typeof supply!=="boolean")return "Toevoermelding DI12 onbekend.";
+    const maintenance=air?.engaged;
+    if(maintenance && (s.action==="newStart" && (!supply || air.busy) ||
+       s.action!=="newStart" && s.action!=="releaseStop"))
+      return "Onderhoud vereist een aparte Start met toevoer of een afzonderlijke Stop.";
+    if(!maintenance && supply && s.action!=="releaseStop")return cfg.maintenance==="closedCell" && starting
+      ? "DI12 hoog. Lokaal toezicht voor Onderhoud ontbreekt."
+      : "Geen drukloze kastbediening mogelijk.";
+    if(s.action==="releaseStop" && (stopProcessImage(m.doReadback)===null ||
+       (s.ticket!==undefined && s.processImage!==stopProcessImage(m.doReadback))))
+      return "De M31-uitgangen zijn gewijzigd. Controleer de actuele stand.";
+    if(starting && air?.unresolved)return "Eerdere ventielopdracht onbevestigd.";
+    if(starting && w.stopIdle!==true)return "Stopwoorden wijken af. Geen vrijgave.";
+    if(maintenance){
+      const p=air.evidence(s.action,s.counter,w.s0Ok);
+      if(!p || (active && active.operator!==p.operator))return cfg.maintenance==="closedCell"
+        ? "Controleer lokaal toezicht, FR5-handmodus, stilstand, aandrijvingen en wachtrij."
+        : "Onafhankelijke onderhoudsmeting of FR5-stilstand ontbreekt.";
+      return p;
+    }
+    if(active?.operator)return "Onderhoudssessie ingetrokken.";
+    const att=supervision();
+    if(!att || !["exclusive","motionBlocked","airIsolated","externalStartBlocked"].every(k=>att[k]===true))
+      return "Wieland vereist lokaal toezicht. Open het Wieland-venster op de MiniPC.";
+    const r=controller();
+    if(r?.cycleRunning!==false || r?.fr5Stopped!==true)
+      return "Wacht op de stilstaande FR5 met R37 en inactieve opdrachten.";
+    return {exclusive:att.exclusive,motionBlocked:att.motionBlocked,airIsolated:att.airIsolated,
+      externalStartBlocked:att.externalStartBlocked,cycleRunning:r.cycleRunning,
+      fr5Stopped:r.fr5Stopped,counter:w.eventCounter,s0Ok:w.s0Ok};
+  }
+  function proof(s) {
+    const result=issue(s,s.action==="newStart");
+    return typeof result==="string"?undefined:result;
+  }
+  function available(action,s) {
+    if(active || air?.busy || signal.aborted || s?.busy)return false;
+    if(controlled(action,s?.phase))return !!proof({action,counter:s.counter});
+    return !air?.engaged && power.available(action,s);
+  }
+  const owner=Object.freeze({session,signal,cancel,program,fixture:false,localWieland:true,
+    enclosed:cfg.maintenance==="closedCell",
+    lostFrames(){if(cfg.maintenance==="closedCell" && air?.engaged)withdraw();},
+    stopImage:cfg.stopImage,checkStart,readStopped,observe,available,programControl:()=>false,
+    ...(air?{valves:air.valves}:{}),
+    get airMode(){return air?.engaged===true;},
+    get airStarted(){return air?.started===true;},
+    onWithdrawal(f){check(!onLoss && typeof f==="function","Dubbele afnemer");onLoss=f;},
+    get issue(){return power.issue;},
+    reason(s) {
+      if(s.busy || !["powered","released","held"].includes(s.phase))return "";
+      const result=issue({...s,action:s.phase==="released"?"releaseStop":s.phase==="powered"?"newStart":"reset"},s.phase==="powered");
+      return typeof result==="string"?result:"";
+    },
+    consume(req) {
+      check(!active && Object.isFrozen(req) && req.session===session && available(req.action,req),
+        "De keuze voor de kast is verlopen");
+      if(!controlled(req.action,req.phase))return power.consume(req);
+      const current=proof(req);
+      check(current,"Uitgangsbeeld of toezicht gewijzigd");
+      const attended=localAirProof(current,session,req.counter);
+      if(attended && req.action==="newStart")air.begin(current);
+      check(!seen.has(req.ticket),"Opdracht al gebruikt");
+      seen.add(req.ticket);
+      const record=new AbortController();
+      const journal=cabinetJournal(directory,record.signal,"wieland");
+      const {ticket,counter,phase,action}=req;
+      const ref={session,program,revision:cfg.revision,counter};
+      const append=(type,more={})=>journal.append({...ref,type,action,phase,ticket,checkedAt:performance.now(),...more});
+      if(!journal.claim({...ref,purpose:"wieland",stopImage:cfg.stopImage,review:cfg.review,commandId:ticket,
+        invocation,checkedAt:performance.now()}) || !append("reserve")) {
+        cancel();throw Error("Geen exclusieve registratie voor Wieland");
+      }
+      active={req,append,record,operator:attended?current.operator:undefined};
+      const cap=Object.freeze({request:req,signal,current:()=>active?.req===req?proof(req):undefined});
+      if(action==="releaseStop" && phase==="released")stops.add(cap);
+      if(attended && action==="newStart" && phase==="powered")starts.add(cap);
+      return cap;
+    },
+    finish(req,result) {
+      if(!controlled(req.action,req.phase))return power.finish(req,result);
+      const a=active;
+      if(a?.req!==req){cancel();return false;}
+      active=undefined;
+      const ok=a.append("settle",{result});
+      a.record.abort();
+      if(a.operator)air.finish(req.action,ok?result:"uncertain");
+      if(!ok || result==="uncertain")cancel();
+      return ok;
+    }});
+  owners.add(owner);
+  return owner;
+}

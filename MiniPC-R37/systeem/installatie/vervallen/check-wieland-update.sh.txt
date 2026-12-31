@@ -1,0 +1,34 @@
+#!/bin/sh
+# Only a software test receipt. Every installation still checks the live
+# station, selected profile and program, even after a successful test.
+set -eu
+[ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || exit 2
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+digest() {
+  node --input-type=module -e 'import {runtimeId} from "./tools/hmi-files.mjs"; console.log(await runtimeId("."));'
+}
+before=$(digest)
+record="/run/fairino-hmi-checked-$before"
+if [ "${1:-}" = --reuse ] && [ -f "$record" ] && [ ! -L "$record" ] &&
+  [ "$(stat -c '%u:%a' "$record")" = 0:600 ] && [ "$(cat "$record")" = "$before" ] &&
+  [ -n "$(find "$record" -mmin -30 -print)" ]; then
+  echo "De complete geïsoleerde controle van $before is zojuist geslaagd."
+  exit 0
+fi
+# Only a new offline test run requires the shared-data checkout.
+data=$(realpath vendor/shared-data)
+gitdir=$(git -c safe.directory="$data" -C "$data" rev-parse --absolute-git-dir)
+echo "Controle in besloten netwerkruimte van $before"
+runuser -u "$SUDO_USER" -- bwrap --unshare-all --die-with-parent --new-session --clearenv \
+ --setenv PATH /work/HMI/tmp/r2-tools:/usr/bin:/bin --setenv HOME /tmp \
+ --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+ --ro-bind /etc/ld.so.cache /etc/ld.so.cache --tmpfs /tmp --tmpfs /run --dev /dev --proc /proc \
+ --ro-bind "$root/.." /work --ro-bind "$data" "$data" --ro-bind "$gitdir" "$gitdir" \
+ --tmpfs /work/HMI/tmp --ro-bind "$root/tmp/r2-tools" /work/HMI/tmp/r2-tools \
+ --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind /etc/hosts /etc/hosts \
+ --chdir /work/HMI /bin/bash -c 'export HMI_BRIDGE_MODE=mock HMI_CAMERA_ENABLED=0 HMI_BIND_HOST=127.0.0.1 LUA_BIN=/work/HMI/tmp/r2-tools/lua5.4 npm_config_offline=true; npm run check'
+[ "$(digest)" = "$before" ] || { echo "Werkversie gewijzigd tijdens de controle." >&2; exit 3; }
+receipt=$(mktemp /run/fairino-hmi-check.XXXXXXXX)
+echo "$before" >"$receipt"
+mv -T "$receipt" "$record"

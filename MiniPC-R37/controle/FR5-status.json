@@ -1,0 +1,18 @@
+{
+  "time": "2026-12-31T15:15:27+01:00",
+  "rpc": true,
+  "R37_loaded": true,
+  "lua": {
+    "sha256": "0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497",
+    "size": 189193
+  },
+  "points": {
+    "matched": 110,
+    "required": 110,
+    "routePoints": 104,
+    "routeMatches": 104,
+    "extra": 1,
+    "missing": 0,
+    "changedFields": 0
+  }
+}

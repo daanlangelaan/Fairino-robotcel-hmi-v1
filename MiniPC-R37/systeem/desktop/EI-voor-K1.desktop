@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HMI - EI voor K1
+Comment=Eenmalige lokale proef met de FR5 geborgd. Reset alleen via de HMI.
+Exec=/usr/bin/xfce4-terminal --disable-server --hold --title="N9 | EI voor K1" --geometry=84x14 -x /home/operator/.local/bin/start-fairino-ei
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=false
+Categories=Utility;
