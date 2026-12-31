@@ -1,6 +1,6 @@
 import {readAutoRegisters,decodeAutoRegisters} from "./r37-modbus.mjs";
 import {r37RegisterPath} from "./r37-writer.mjs";
-import {productionRequest} from "./r37-production.mjs";
+import {productionRequest,expectedProgram} from "./r37-production.mjs";
 import {matchesLoadedProgram,automaticProgram,QuantityReceipt} from "./r36-product.mjs";
 import {outputGuard} from "./r37-output-guard.mjs";
 import {serviceObservation,serviceReport,legacyReadback} from "./n9-service.mjs";
@@ -1167,7 +1167,8 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.1-minipc.1",
+    hmiRelease:"3.7.1-minipc.2",
+    expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
     endpoint: bridgeMode === "modbus" ? `${fairinoHost}:${fairinoPort}` : "local mock",

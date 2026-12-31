@@ -3,11 +3,11 @@
   "tickMs": 4,
   "durationMs": 180000,
   "program": "R37_AUTO.lua",
-  "programSha": "c4060026ce54ea4ce2f6103010bc2bf158a11862aca49d0e6aa6a1792f64e59f",
-  "entrySha": "0e1896057ac10ed35591b8d1da0758aec2d431fb9d299104f71896491258a924",
+  "programSha": "f3971007b214e4f5897520984210ca0cf2ad29de0b3f7d76091942512fca9b76",
+  "entrySha": "be9e5c79ced2d5a90871a9668731f7786d3c54bd7a25f0a4287ca852fb53515e",
   "clockAlias": "AI3",
   "designSha": "149f32f60d1b74512babba684d719e9a146ca8307fdcdcaca0d8b271a2104380",
   "tableName": "point_table_R37_ALL_VM.db",
   "tableSha": "0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
-  "bundleSha": "5ae7c1e5047a0c4cb890a8226e06271ec464a3d35664be8d51677298ed85c744"
+  "bundleSha": "7e4210905c45be63b5d1b3ba745f4283535ccc93d505364a8145b500d9e697b5"
 }

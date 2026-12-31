@@ -1,0 +1,23 @@
+[Unit]
+Description=R37 stationskoppeling voor lokaal bewaakte invoer
+After=fairino-hmi.service
+Requires=fairino-hmi.service
+PartOf=fairino-hmi.service
+ConditionPathExists=/etc/fairino-hmi-n9-source.mjs
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/fairino-robotcel-hmi
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/node tools/station-service.mjs
+Restart=no
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

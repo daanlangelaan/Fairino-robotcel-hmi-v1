@@ -1,5 +1,9 @@
 # R37 op de mini-pc
 
+**Versie 3.7.1-minipc.2 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
+
+De installatieprocedure wisselt uitsluitend de HMI. De nieuwe [stationsdienst](HMI/tools/station-service.mjs) koppelt een lokale gegevensbron aan de bestaande HMI. De [systemd-unit](HMI/deploy/systemd/fairino-hmi-station.service) is nog niet geactiveerd. Een fysieke leverancier van de metingen en startbevestiging ontbreekt in de beschikbare MiniPC-export. Deze versie alleen lost de bediening van deur en productie op de echte cel dus nog niet op.
+
 Dit is een update voor een bestaande installatie. Begin met de controle. Deze leest het lokale profiel en de pakketbestanden. Ze bedient de machine niet. De bestanden in de hoofdmap van de repository horen bij een oudere HMI. Gebruik uitsluitend de map R37 van deze branch.
 
 ## 1 · Controleren
@@ -26,6 +30,18 @@ De update gebruikt systemd, de bestaande dienst `fairino-hmi.service`, gebruiker
 
 Ontbreekt de stationsbron, dan blijven de gekoppelde functies voor deur en automatische productie onbeschikbaar. Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` heeft een andere taak. Het ondersteunt de kast en het onderhoud. De meegeleverde simulatie levert geen veldgegevens.
 
+## Een nieuwe export vergelijken
+
+Deze optionele opdracht leest lokale bestanden. Het tweede bestand mag je weglaten als er geen binaire uitvoer van de punttabel is. De vergelijking geeft dan ook aan dat alleen de Lua is gecontroleerd.
+
+```bash
+python3 -I minipc.py compare /pad/naar/R37_AUTO.lua /pad/naar/point_table_R37_ALL_VM.db
+```
+
+De 110 referentiepunten komen overeen volgens de export. Er is één extra punt op de controller. De vergelijking van de actieve punten op 31 december is geen nieuwe bytevergelijking van de database. Bij **Ingebruikname** zie je de HMI-referentie. Pas bij een actuele sessie met de overeenkomstige bron en tabel verschijnt de sessiebevestiging.
+
+**Procesfout 212** komt uit de Lua. De droogpositie op M31 DI13 moet eerst vrij zijn, na plaatsen op R37P081 bezet en na doorschuiven bij R37P086 weer vrij. Een blijvend lage ingang blokkeert de beginstand niet, maar wel de vervolgstap na plaatsing. Wieland I13 heeft een andere functie en hoort bij de terugmelding van de slotrelais.
+
 ## 2 · Wisselen bij buiten bedrijf gestelde cel
 
 Gebruik dit alleen in een onderhoudsmoment. Sluit het lokale toezichtvenster en zorg dat er geen actieve bediening of lopend programma is. De installer weigert een wissel bij een actieve HMI of openstaande transacties. De bestaande applicatiemap verhuist in zijn geheel naar een gedateerde back-up. Eigen toevoegingen in die map staan daarna alleen nog in de back-up. Controleer die vooraf. De installer laat de instellingen in /etc en de registraties in /var/lib staan.
@@ -42,7 +58,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.1, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.2, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -51,7 +67,7 @@ Op de bedienpagina staat onder **Ingebruikname** welke bron of terugmelding ontb
 Het lokale toezichtvenster opent via de bestaande terminal op de mini-pc.
 
 ```bash
-sudo /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
+sudo /usr/bin/dash /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
 ```
 
 Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die uitsluitend als de beschreven toestand ter plaatse klopt. DI12 zit vóór V1. Een gemeten hoge SI/ACT bij het starten van de HMI geeft geen bestaande ventielsessie terug. De onderhoudsbediening hoort bij de in dezelfde sessie bevestigde Wieland Start. Het sluiten van het venster is geen stopopdracht.
@@ -66,7 +82,8 @@ Zet de cel buiten bedrijf, sluit het toezichtvenster en stop de dienst. Gebruik 
 
 ```bash
 python3 -IB controles/test_install.py
+texlua controles/lua-proces.lua
 bash check.sh --test-concurrency=1 controles/*.test.mjs controles/laat-bericht.mjs
 ```
 
-De Python-tests gebruiken tijdelijke mappen. De Node-tests gebruiken onder meer een gemodelleerde FR5, M31 en N9. Het shellscript vereist Bubblewrap en een systeeminstallatie van Node. Testgegevens worden niet met de HMI geïnstalleerd.
+De Python-tests gebruiken tijdelijke mappen. De Lua-proef werkt met texlua of Lua 5.3/5.4. Ze draait de scanner en de orderverwerking uit de controllerbron met gemodelleerde signalen, klok en bewegingen. De netwerkstart en fysieke bewegingen vallen buiten die proef. De Node-tests gebruiken onder meer een gemodelleerde FR5, M31 en N9. Het shellscript vereist Bubblewrap en een systeeminstallatie van Node. Testgegevens worden niet met de HMI geïnstalleerd.

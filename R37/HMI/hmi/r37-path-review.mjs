@@ -3,7 +3,7 @@
 import {reference, checks, source} from "./r37-all.generated.mjs";
 import {inputs, outputs} from "./m31-map.generated.mjs";
 
-const sha="6730718a01a31f7afdf47c53ac3d810c0b99005cd23af46cfefb42f8f2c8f9a9";
+const sha="0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497";
 const tableSha="0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016";
 const vmSha="149f32f60d1b74512babba684d719e9a146ca8307fdcdcaca0d8b271a2104380";
 export const reviewRoutes=Object.freeze(Object.keys(reference));
@@ -26,9 +26,8 @@ for (const [kind,speed,blend,suffixes] of [
   }
 }
 
-// The archived VM still has an occupancy switch. The installed rail has none.
-const fitted = a => a.signal !== "DI_DRYING_POSITION_OCCUPIED";
 const names={
+  DI_DRYING_POSITION_OCCUPIED:"Droogpositie bezet",
   DI_CHECK_VALVE_PICK_PRESENT:"Keerklep 1 aanwezig",
   DI_CHECK_VALVE_2_STOCK_PRESENT:"Keerklep 2 op voorraad",
   DI_GRIPPER_OPEN:"Grijper open",
@@ -68,15 +67,15 @@ function notesFor(actions,moves) {
   const keys=actions.map(a=>a.signal ?? a.output ?? "");
   const notes=[];
   if (keys.some(key=>key.startsWith("DI_FILTER_DISPENSER_")))
-    notes.push("Magazijnsensor ontbreekt. Voorraad onbekend.");
+    notes.push("Controleer de actuele magazijnmeldingen op DI17–22.");
   if (keys.some(key=>key.includes("GRIPPER")))
-    notes.push("Grijpersensoren ontbreken. Stand en grip onbekend.");
+    notes.push("Controleer DI3–DI5 voor de grijperstand. Grip wordt niet gemeten.");
   if (keys.some(key=>key.includes("CHECK_VALVE") && !key.includes("GRIPPER") && key!=="DO_CHECK_VALVE_PRESS"))
     notes.push("Keerklepsensoren op DI2 en DI16. Een signaal bevestigt geen grip.");
   if (keys.includes("DO_GLUE_TRIGGER"))
     notes.push("Productie vraagt lijm. Er bestaat geen vrijgegeven lege cyclus met de lijmpuls uit.");
   if (keys.includes("DI_DRYING_POSITION_OCCUPIED"))
-    notes.push("Wachtrij zonder sensor. Bezetting onbekend. Plaatsen en doorschuiven blijven in de baan.");
+    notes.push("Het FR5-programma verwacht op DI13 eerst vrij, daarna bezet en bij terugkeer weer vrij.");
   if (keys.includes("DO_CLAMP_CLOSE") || keys.includes("DO_CHECK_VALVE_PRESS"))
     notes.push("De onbelaste slag moet nog worden beoordeeld.");
   if (moves.some(m=>m.point==="R37P074"))
@@ -89,7 +88,7 @@ export function reviewPath(id="F1V1") {
   if (!reviewRoutes.includes(id)) throw new RangeError("Onbekende aanvoercombinatie.");
   if (source.tableSha!==tableSha || source.sha!==vmSha)
     throw new Error("De ontwerpversie en de R37-puntentabel komen niet overeen.");
-  const initial=checks.filter(fitted);
+  const initial=checks;
   const counts={steps:reference[id].length,moves:0,ptp:0,lin:0,process:0,checks:initial.length};
   let point="R37P001";
   const steps=reference[id].map((step,i)=>{
@@ -104,10 +103,10 @@ export function reviewPath(id="F1V1") {
       return {...profile};
     }) : [];
     const actions=before.concat(after);
-    counts.checks+=actions.filter(a=>a.signal && fitted(a)).length;
+    counts.checks+=actions.filter(a=>a.signal).length;
     counts.process+=actions.filter(a=>a.output).length;
     return {number:i+1,edge,label,path,moves,holdMs:hold,from,to:point,
-      before:before.filter(fitted).map(describe),after:after.filter(fitted).map(describe),notes:notesFor(actions,moves)};
+      before:before.map(describe),after:after.map(describe),notes:notesFor(actions,moves)};
   });
   const summary=counts.steps+" stappen · "+counts.moves+" bewegingen · "+counts.ptp+" PTP · "+counts.lin+" Lin";
   const warnings=[

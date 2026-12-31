@@ -9,7 +9,7 @@ const names = {
   DI_FILTER_CLAMP_OPEN: "Klem open", DI_FILTER_CLAMP_CLOSED: "Klem dicht",
   DI_PRESS_HOME: "Pers thuis", DI_PRESS_INSERTED: "Pers ingedrukt",
   DI_CHECK_VALVE_GATE_OPEN: "Schuif 1 open", DI_CHECK_VALVE_GATE_CLOSED: "Schuif 1 dicht",
-  DI_AIR_PRESSURE_OK: "Toevoerdruk · vóór ventiel", DI_DRYING_POSITION_OCCUPIED: "Wachtrij · ruwe ingang",
+  DI_AIR_PRESSURE_OK: "Toevoerdruk · vóór ventiel", DI_DRYING_POSITION_OCCUPIED: "Droogpositie bezet · DI13",
   DI_CHECK_VALVE_2_GATE_OPEN: "Schuif 2 open", DI_CHECK_VALVE_2_GATE_CLOSED: "Schuif 2 dicht",
   DI_CHECK_VALVE_2_STOCK_PRESENT: "Voorraad keerklep 2",
   DO_GRIPPER_CLOSE: "Grijper sluiten", DO_CLAMP_CLOSE: "Filter klemmen",

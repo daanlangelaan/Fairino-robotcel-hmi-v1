@@ -96,9 +96,11 @@ test("Geen productierechten uit onderhoud of een ingetrokken bron",async()=>{
  state.sourceRevision--;
  assert.equal(station.hasProduction(op),false);
 });
-test("Werkelijke aantallen ingangen, DI13 buiten voorraadkeuze",async()=>{
+test("DI13 vrij bij aanvang en alle twaalf voorraadcombinaties",async()=>{
  const {s}=await rig(),di=s.cell.m31.di;
  di[12]=true;
+ assert.match(productionInputs(di)[0],/DI13/);
+ di[12]=false;
  assert.deepEqual(productionInputs(di),[]);
  for(let i=16;i<22;i++)for(const k of [1,15]){
    di.fill(false,16,22);di[i]=true;di[1]=di[15]=false;di[k]=true;

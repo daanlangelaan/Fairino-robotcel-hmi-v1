@@ -11,8 +11,7 @@ const recent=(at,t)=>Number.isSafeInteger(at) && at>0 && Number.isSafeInteger(t)
 const time=at=>new Date(at).toLocaleTimeString("nl-NL",{hour12:false,hour:"2-digit",
   minute:"2-digit",second:"2-digit",fractionalSecondDigits:3});
 
-// The two fibre sensors are independent of gate position and of the
-// uninstrumented queue. A zero on the spare DI13 says nothing about space.
+// Report measured levels only. DI13 low alone does not establish a fitted sensor.
 export function fieldSupply(snapshot) {
   const {mode,cell,controller,serviceAir:air,capturedAt}=snapshot??{};
   if(mode!=="modbus" || cell?.simulated!==false || controller?.configuredProgram!==automaticProgram)return;
@@ -21,9 +20,11 @@ export function fieldSupply(snapshot) {
     recent(m.measuredAt,capturedAt) && m.measuredAt===air.measuredAt &&
     Array.isArray(air.valveInputs) && air.valveInputs.length===2 && Array.from(air.valveInputs).every(bit);
   const level = index => !fresh ? "—" : air.valveInputs[index] ? "hoog" : "laag";
-  return {filters:"Filters · magazijnsensoren ontbreken",
+  const stock=fresh && Array.isArray(m.di) && m.di.length===32 &&
+    Array.from(m.di).every(bit) ? m.di.slice(16,22).flatMap((b,i)=>b?["F"+(i+1)]:[]) : null;
+  return {filters:"DI17–22 · "+(stock===null?"—":stock.join(" · ") || "geen voorraad gemeld"),
     valves:"Klep 1 · DI2 "+level(0)+" · Klep 2 · DI16 "+level(1),
-    queue:"Wachtrij · geen sensor, bezetting onbekend"};
+    queue:"DI13 · "+(stock===null?"—":m.di[12]?"hoog":"laag")+" · FR5 verwacht vrij en bezet"};
 }
 
 // Retain only the pair that the existing FR5 reader has already judged.

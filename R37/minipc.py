@@ -90,6 +90,24 @@ def stage(root, entries, dest):
     (dest/'.n9-diagnostics-only').write_text('74600eeb\n')
     dest.chmod(0o755)
 
+def compare(program,table=None):
+    """Compare local export files only, including exact newlines and binary data."""
+    base=ROOT/'HMI/hmi/r37-host'
+    manifest=json.loads((base/'dist/manifest.json').read_text())
+    def match(kind,path,local,expected):
+        data=local.read_bytes()
+        require(hashlib.sha256(data).hexdigest()==expected,'Pakket wijkt af · '+kind)
+        other=Path(path).read_bytes()
+        actual=hashlib.sha256(other).hexdigest()
+        print(kind,'· HMI',expected,'· export',actual)
+        require(data==other,kind+' verschilt. De bestandsnaam alleen is onvoldoende.')
+    match('Lua',program,base/'dist'/manifest['program'],manifest['bundleSha'])
+    if table is not None:
+        match('Punttabel',table,base/manifest['tableName'],manifest['tableSha'])
+    else:
+        print('Geen tabelbestand vergeleken.')
+    print('Opgegeven bestanden zijn bytegelijk. Alleen lokale bestanden vergeleken.')
+
 def status():
     # A local GET observes only. Never print tickets, addresses or the site profile.
     conn=http.client.HTTPConnection('127.0.0.1',8787,timeout=5)
@@ -107,6 +125,8 @@ def status():
           '· Wieland', (c.get('wieland') or {}).get('connected'), '· FR5', s.get('connected'))
     for k in ('localConsole','valveSession','doorBound','productionBound','programControl','observation','station','processIssue'):
         if k in op: print(k,op[k])
+    expected=s.get('expectedProgram')
+    if expected:print('HMI-referentie ·',expected['name'],expected['sha'])
     print('Stationsbron',op.get('stationInput','geen meting'))
     print('HMI biedt aan ·', ', '.join(k for k,v in (c.get('permitted') or {}).items() if v is True) or 'geen kastopdracht')
     for item in (s.get('serviceAir') or {}).get('items',[]):
@@ -146,7 +166,8 @@ def inspect_site():
     require(tuple(map(int,version.strip().split('.')[:2]))>=(20,3),'Node 20.3 of hoger vereist in /usr/bin/node.')
     subprocess.run([NODE,str(ROOT/'HMI/tools/check-install.mjs')],input=json.dumps(payload),
                    env=CLEAN,check=True,text=True,timeout=12)
-    props=dict(s.split('=',1) for s in system('-p','User,Group,WorkingDirectory,ExecStart,EnvironmentFiles').splitlines() if '=' in s)
+    keys=('User','Group','WorkingDirectory','ExecStart','EnvironmentFiles')
+    props=dict(s.split('=',1) for s in system(*(v for k in keys for v in ('-p',k))).splitlines() if '=' in s)
     require(props.get('User')=='fairino' and props.get('Group')=='fairino' and
             props.get('WorkingDirectory')==str(LIVE) and
             '/usr/bin/node tools/start-hmi.mjs --mode modbus' in props.get('ExecStart','') and
@@ -213,9 +234,15 @@ def deploy(action, name):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['check','install','restore','status'])
-    parser.add_argument('backup',nargs='?')
+    parser.add_argument('action',choices=['check','install','restore','status','compare'])
+    parser.add_argument('file',nargs='?',help='Naam van de back-up of pad naar Lua-export')
+    parser.add_argument('table',nargs='?',help='Optionele binaire export van de punttabel')
     args=parser.parse_args()
+    if args.action=='compare':
+        if not args.file: parser.error('compare vereist een pad naar de Lua-export.')
+        compare(args.file,args.table)
+        return
+    if args.table or (args.file and args.action!='restore'):parser.error('Onverwacht argument.')
     if args.action=='status':
         status()
         return
@@ -225,7 +252,7 @@ def main():
         inspect_site()
         print('Pakket en configuratie gecontroleerd. De werking van de cel is hiermee niet getest.')
     else:
-        deploy(args.action,args.backup)
+        deploy(args.action,args.file)
 
 if __name__=='__main__':
     try: main()

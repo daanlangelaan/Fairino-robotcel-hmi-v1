@@ -1,4 +1,4 @@
-// R37 6730718a / Q4-B1. No listener on import. The existing session owner
+// R37 0655a126 / Q4-B1. No listener on import. The existing session owner
 // supplies the trusted evidence, including explicit rights and their revocation.
 import net from "node:net";
 import {performance} from "node:perf_hooks";
@@ -14,7 +14,7 @@ const fresh=(at,t,ms=ttl)=>Number.isFinite(at)&&at>=0&&t>=at&&t-at<ms;
 const names=[program,"/fruser/"+program,"/usr/local/etc/controller/lua/"+program];
 const used=new WeakSet();
 check(program==="R37_AUTO.lua"&&m.program===program&&ttl===2200&&m.timeoutMs===1800&&
-  m.bundleSha==="6730718a01a31f7afdf47c53ac3d810c0b99005cd23af46cfefb42f8f2c8f9a9"&&
+  m.bundleSha==="0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497"&&
   m.tableSha==="0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
   "Andere R37-kandidaat");
 

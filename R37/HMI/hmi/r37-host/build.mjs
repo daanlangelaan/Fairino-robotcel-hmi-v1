@@ -7,7 +7,7 @@ const file=name=>new URL(name,import.meta.url);
 const sha=data=>createHash("sha256").update(data).digest("hex");
 function must(x,reason){if(!x)throw Error(reason);}
 const base=read(file("bron/Q4.json"));
-must(sha(base)==="e5becac7465060e8dbf4e4de3323cb9e5a50500bda3ac270da4b49aff1493c16","Onbekend bronmanifest");
+must(sha(base)==="aae304509b096978eef5f50a718fecb7f7ffc15e73d8db01e1656ba07bbeead2","Onbekend bronmanifest");
 const m=JSON.parse(base);
 
 export function assemble(p){

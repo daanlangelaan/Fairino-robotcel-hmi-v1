@@ -7,6 +7,7 @@ import {automaticProgram,validTarget,matchesLoadedProgram} from "./r36-product.m
 import {robotSampleLifetime as ttl} from "./heartbeat-status.mjs";
 import {requireCondition as check} from "./m31-reader.mjs";
 const bundle=JSON.parse(readFileSync(new URL("./r37-host/dist/manifest.json",import.meta.url)));
+export const expectedProgram=Object.freeze({name:bundle.program,sha:bundle.bundleSha,tableSha:bundle.tableSha});
 const origin=[0,-90,105,0,15,-15];
 const fresh=(age,max)=>Number.isFinite(age)&&age>=0&&age<max;
 const read=(a,name)=>a?.find(x=>x.name===name)?.value;
@@ -19,6 +20,7 @@ export function productionInputs(di){
     ["Schuif 1 dicht",11,10],["Schuif 2 dicht",15,14],["Toevoerdruk",12]]){
     if(!di[on-1]||off.some(k=>di[k-1]))issues.push(label+" niet bevestigd (DI"+[on,...off].join("/")+")");
   }
+  if(di[12])issues.push("Droogpositie bezet gemeld (DI13)");
   if(!di.slice(16,22).some(Boolean))issues.push("Geen filtervoorraad gemeld (DI17–22)");
   if(!di[1]&&!di[15])issues.push("Geen keerklepvoorraad gemeld (DI2/16)");
   return issues;

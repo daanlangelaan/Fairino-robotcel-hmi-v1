@@ -1,6 +1,6 @@
 # FAIRINO FR5 · R37 / Wieland N9 · mini-pc
 
-**3.7.1-minipc.1** · installatiekandidaat voor de bestaande Linux-HMI. Deze branch wijzigt de lokale bediening, de terugkeer na een bevestigde Stop en de weergave van de grijper. Ze bevat geen nieuwe robotbaan, veiligheidslogica of camera-service.
+**3.7.1-minipc.2** · simulatieversie van de bestaande Linux-HMI. De HMI gebruikt nu dezelfde Lua als de FR5-export van 31 december. De update bevat een stationsdienst, diagnose per functie en een correctie in de terugkeer van onderhoud naar reset. Geen installatie of wijziging aan de robot.
 
 **[Installatie, controle en herstel](MINIPC.md)**
 
@@ -22,13 +22,13 @@ Uitgangspunt is de geïntegreerde HMI-simulatie voor de Longus-cel. De bestanden
 
 ## Versie en afbakening
 
-De testbasis was `3.7.0-startpuls.1`, N9 `74600EEB`. De gebundelde Lua heeft SHA-256 `6730718a01a31f7afdf47c53ac3d810c0b99005cd23af46cfefb42f8f2c8f9a9`. Gebruik `bundleSha` uit het manifest voor dit bestand. De puntentabel heeft SHA-256 `0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016`.
+De testbasis was `3.7.0-startpuls.1`, N9 `74600EEB`. De gebundelde Lua heeft SHA-256 `0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497`. Gebruik `bundleSha` uit het manifest voor dit bestand. De puntentabel heeft SHA-256 `0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016`.
 
 In de oorspronkelijke openbare kopie was alleen het vaste M31-MAC-adres in [n9-ei-test.mjs](HMI/hmi/n9-ei-test.mjs#L5) vervangen door het voorbeeldadres `02:00:00:00:00:01`. De identiteitsvergelijking zelf is behouden. Daardoor verschilt de openbare map van de oorspronkelijke runtime-ID. Git bewaart ook geen lege testmap. De [bestandscontroles](SHA256SUMS) horen bij deze publicatie. Er zijn geen lokale bedrijfsinstellingen, sessieregistraties of veldmetingen bijgevoegd.
 
 De simulatie gebruikte een browser, de bestaande HMI, Lua en gemodelleerde communicatie en sensoren. Alle 14 groepen slaagden, waaronder 137 Node-tests. De koude reeks omvatte deurbediening, reset, voeding, Wieland Start en één product met 21 PTP-, 27 Lin- en 16 procesopdrachten. In de onderhoudsproef zijn alle tien richtingsknoppen getest. De twaalf combinaties komen uit zes filtermagazijnen en twee keerklepdispensers voor hetzelfde product. De proef met alle combinaties telde 563 bewegingen en 192 procesopdrachten.
 
-De gegevens over installatie, koppeling en echte reacties zijn hiermee niet vastgesteld. De lokale bron van bedientoestemming en de FR5-, M31- en Wieland-terugmeldingen werden in de simulatie geleverd door testcode. De in deze map gebundelde Lua wijkt af van de historische `0655a126`. De oorspronkelijke export was een analyseversie.
+De gegevens over installatie, koppeling en echte reacties zijn hiermee niet vastgesteld. De lokale bron van bedientoestemming en de FR5-, M31- en Wieland-terugmeldingen werden in de simulatie geleverd door testcode. De oorspronkelijke simulatie draaide met de vorige Lua. De actuele tests voor de FR5-export staan in [deze proef](controles/lua-proces.lua) en [de vergelijking met het baanoverzicht](controles/controller.test.mjs).
 
 ## Meegeleverde tests opnieuw uitvoeren
 

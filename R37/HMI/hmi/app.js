@@ -331,6 +331,10 @@ function faultCodeText() {
 
 function faultMessage() {
   if (snapshot?.r2?.message) return snapshot.r2.message;
+  if (getInputRegister("CELL_FAULT_CODE") === 212 && snapshot?.expectedProgram?.sha?.startsWith("0655a126") &&
+      snapshot.controller?.programMatches===true && faultCodeText()==="212") {
+    return "Droogpositie · DI13 schakelde niet naar de verwachte stand. De Lua verwacht laag bij aanvang, hoog na plaatsen op R37P081 en weer laag na doorschuiven bij R37P086.";
+  }
   if (getInputRegister("CELL_FAULT_CODE") === 991) {
     return snapshot.cell?.softwareStopReset?.message
       || "Softwarestop actief. Controleer de cel en laat de oorzaak verhelpen.";

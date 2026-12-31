@@ -128,7 +128,10 @@ export function bindOperatorView(doc) {
       previousDetail=undefined;
       return;
     }
+    const b=snapshot.expectedProgram,h=snapshot.controller?.r37Host;
+    const matched=b && h?.current===true && b.sha===h.bundleSha && b.tableSha===h.tableSha;
     const signals=[
+      ...(b?.sha?[["Lua "+b.sha.slice(0,8),matched?"sessie bevestigd":"HMI-referentie"]]:[]),
       ["Toezicht",({isolated:"lucht af",attended:"aanwezig"})[s.localConsole]||"ontbreekt"],
       ["Ventielen",s.valveSession?"sessie":"uit"],
       ["Station",s.stationInput?.connected?"gekoppeld":"ontbreekt"],
@@ -142,7 +145,7 @@ export function bindOperatorView(doc) {
     if(s.station)issues.push(s.station);
     if(!s.programControl && ["observing","powered","released","held"].includes(s.phase)){
       if(s.localConsole==="absent" || (s.localConsole==="isolated" && c.m31.di?.[11]===true))
-        issues.push("Lokaal toezicht · open het bedienvenster op de mini-pc met sudo /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh");
+        issues.push("Lokaal toezicht · open op de mini-pc de snelkoppeling Wieland.");
       if(s.phase==="released" && !s.valveSession)issues.push("De vrijgave is gemeten zonder bevestigde onderhoudsstart. Geen ventielovername.");
       if(snapshot.serviceAir?.reason && !s.valveSession)issues.push(snapshot.serviceAir.reason);
     }

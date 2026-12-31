@@ -64,6 +64,18 @@ class Install(unittest.TestCase):
             self.assertEqual(p.read_text(),'preserve')
             p.unlink()
 
+    def test_compare_local_exports(self):
+        base=install.ROOT/'HMI/hmi/r37-host'
+        lua=self.stage/'export.lua'
+        db=self.stage/'points.db'
+        lua.write_bytes((base/'dist/R37_AUTO.lua').read_bytes())
+        db.write_bytes((base/'point_table_R37_ALL_VM.db').read_bytes())
+        install.compare(lua,db)
+        db.write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError,'Punttabel verschilt'):install.compare(lua,db)
+        lua.write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError,'Lua verschilt'):install.compare(lua)
+
     def test_parser(self):
         self.assertEqual(install.environment('FAIRINO_PROGRAM_NAME="R37_AUTO.lua"\n# skip\nM31_REMOTE_IO_PORT=502'),
                          {'FAIRINO_PROGRAM_NAME':'R37_AUTO.lua','M31_REMOTE_IO_PORT':'502'})
