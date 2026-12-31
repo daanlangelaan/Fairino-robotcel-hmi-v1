@@ -89,7 +89,7 @@ function qualify(s,lease,idle) {
       w.diagnosticWord!==0xffff || stopProcessImage(c.m31.doReadback)!==0)
     return deny("Geen actuele N9-productietoestand met vrije uitgangen.");
   if(inputs.length)return deny(inputs[0]);
-  if(h?.phase==="listening")return deny("De HMI luistert. R37_AUTO.lua wacht op handmatige start op de FR5.");
+  if(h?.phase==="listening")return deny(op.stationInput?.issue || "De HMI luistert. Wacht op de FR5.");
   if(!currentController(s))
     return deny("Wacht op R37_AUTO, punttabel en actuele FR5-koppeling.");
   if(!validTarget(p?.confirmed) || p.program!==automaticProgram || p.automatic!==true || p.preparing!==false ||

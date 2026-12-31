@@ -73,6 +73,43 @@ function canSubmitDraft(s) {
 let settingBatch = false;
 let startRequestPending=false;
 let productionDialog;
+const handoffBtn=document.querySelector("#handoffBtn");
+const labels={prepare:"Order voorbereiden",run:"Lua starten",permit:"Order vrijgeven"};
+function handoffChoice(){
+  const v=snapshot?.handoff;
+  if(!hasSnapshot || !snapshot.connected || !v?.ticket || !labels[v.step] || settingBatch ||
+      startRequestPending || robotActionPending || !validTarget(batchWheelValue) ||
+      getDiscrete("CELL_RUNNING") || getDiscrete("CELL_FAULT_ACTIVE"))return;
+  if(v.step==="permit" && (snapshot.product?.confirmed!==v.target || v.target!==batchWheelValue))return;
+  return {step:v.step,ticket:v.ticket,target:v.target??batchWheelValue};
+}
+handoffBtn.addEventListener("click",event=>{
+  const x=handoffChoice();
+  if(!event.isTrusted || !x || document.hidden || productionDialog || handoffBtn.disabled)return;
+  const dialog=document.createElement("dialog");
+  if(!dialog.showModal)return;
+  dialog.className="exit-dialog";
+  const note=document.createElement("p"),back=document.createElement("button"),send=document.createElement("button");
+  note.textContent="Order van "+x.target+" stuks. "+({
+    prepare:"De FR5-bestanden controleren en de handbediening aan productie overdragen? Controleer de actieve tabel en het exclusieve toezicht.",
+    run:"R37_AUTO.lua op de FR5 starten? Controleer de vrije cel, AUTO en de aandrijvingen. Dit is een echte programmastart.",
+    permit:"Beweging voor deze order vrijgeven? Controleer of de cel vrij is. Start productie blijft een aparte keuze."
+  })[x.step];
+  const close=()=>{if(dialog.open)dialog.close();dialog.remove();productionDialog=undefined;};
+  const valid=()=>!document.hidden && JSON.stringify(handoffChoice())===JSON.stringify(x);
+  productionDialog=()=>{if(!valid())close();};
+  back.type=send.type="button";back.textContent="Annuleren";back.autofocus=true;
+  back.onclick=dialog.oncancel=close;
+  send.textContent=labels[x.step];
+  send.onclick=async e=>{
+    if(!e.isTrusted || !valid() || !dialog.open)return close();
+    startRequestPending=true;handoffBtn.disabled=true;close();
+    try{await post("/api/production/handoff",{...x,confirmed:true});}
+    catch(error){showRequestError(error);}
+    finally{startRequestPending=false;if(hasSnapshot)render();}
+  };
+  dialog.append(note,back,send);document.body.append(dialog);dialog.showModal();
+});
 function confirmProduction(event) {
   const x=snapshot.operations;
   if(!event.isTrusted || !hasSnapshot || !x?.ticket || startRequestPending || productionDialog || document.hidden)return;
@@ -331,7 +368,7 @@ function faultCodeText() {
 
 function faultMessage() {
   if (snapshot?.r2?.message) return snapshot.r2.message;
-  if (getInputRegister("CELL_FAULT_CODE") === 212 && snapshot?.expectedProgram?.sha?.startsWith("0655a126") &&
+  if (getInputRegister("CELL_FAULT_CODE") === 212 && snapshot?.expectedProgram?.sha?.startsWith("e2c781b8") &&
       snapshot.controller?.programMatches===true && faultCodeText()==="212") {
     return "Droogpositie · DI13 schakelde niet naar de verwachte stand. De Lua verwacht laag bij aanvang, hoog na plaatsen op R37P081 en weer laag na doorschuiven bij R37P086.";
   }
@@ -446,7 +483,7 @@ function renderStatus() {
     setBatchWheelValue(1,{behavior:"instant"});
     els.batchTargetView.textContent= !batchUnknown && snapshot.product.confirmed==="F1V1" &&
       snapshot.product.targetEcho===1 ? "1" : "—";
-  } else if (!batchTargetEditing) setBatchWheelValue(preparing ? 1 : currentBatchTarget, { behavior: "auto" });
+  } else if (!batchTargetEditing) setBatchWheelValue(snapshot.handoff?.target ?? (preparing ? 1 : currentBatchTarget), { behavior: "auto" });
   const hmiHeartbeat = getHoldingRegister("HMI_HEARTBEAT");
   const robotHeartbeat = getInputRegister("CELL_ROBOT_HEARTBEAT");
   const robotPulse = getDiscrete("CELL_COMMS_OK") ? 1 : 0;
@@ -575,6 +612,9 @@ function renderStatus() {
     els.startBtn.disabled ||= pending || (!product.automatic && !product.confirmed);
   }
   els.startBtn.textContent = "Start productie";
+  handoffBtn.hidden=!stock || !snapshot.handoff?.step;
+  handoffBtn.disabled=handoffBtn.hidden || !handoffChoice();
+  if(!handoffBtn.hidden)handoffBtn.textContent=labels[snapshot.handoff.step];
   if(stock){
     productFeedback.hidden=false;
     productFeedback.dataset.phase=product.phase;
@@ -582,8 +622,8 @@ function renderStatus() {
     const summary=order?.phase==="cycleStopped" || order?.phase==="complete" ? "" :
       product.orderState==="uncertain" ? "Verzending onzeker. Geen automatische herhaling. · " :
       product.confirmed ? "Aantal bevestigd "+product.confirmed+" · " : "Aantal nog niet bevestigd · ";
-    const remaining=snapshot.controller?.r37Host?.remainingMs;
-    const windowText=Number.isFinite(remaining)?"Q4 · nog "+Math.floor(remaining/1000)+" s · ":"";
+    const elapsed=snapshot.controller?.r37Host?.elapsedMs;
+    const windowText=Number.isFinite(elapsed)?"Verbonden · "+Math.floor(elapsed/1000)+" s · ":"";
     productFeedback.textContent=windowText+"Lua kiest op voorraad · "+summary+(order?.message || "Geen actuele productiebediening.")
       +(product.identity?.message?" · "+product.identity.message:"")
       +(snapshot.operations?.inputs?.length?" · "+snapshot.operations.inputs.join(" · "):"");

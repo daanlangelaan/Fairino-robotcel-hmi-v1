@@ -16,13 +16,18 @@ local function r37_receipt(bank,reader,value,...)
     if not r37_io then return false end
     local io=r37_io
     local profile=io[bank]
-    if not io.current() or not ((profile=="true" and n==1 and (...)==true)
-        or (profile=="one" and bank~="M" and n==1 and (...)==1)
-        or (profile=="void" and n==0)) then return io.invalid() end
+    -- Bind only on a normal transaction with exact readback. No probe
+    -- writes, retries, coercion of nil, numeric master status or false.
+    local actual
+    if n==0 then actual="void"
+    elseif n==1 and (...)==true then actual="true"
+    elseif n==1 and bank~="M" and (...)==1 then actual="one" end
+    if not actual or not io.current() or (profile~="detect" and actual~=profile) then return io.invalid() end
     local function confirm(...)
         return select("#",...)==1 and (...)==value
     end
-    if type(reader)~="function" or not confirm(reader()) or not io.current() then return io.invalid() end
+    if type(reader)~="function" or not confirm(reader()) or not io.current() or io[bank]~=profile then return io.invalid() end
+    if profile=="detect" then io[bank]=actual end
     return true
 end
 
@@ -1506,7 +1511,7 @@ local function r37_serve(b)
         token=t
         return current()
     end
-    local function validAbi(name) return name=="true" or name=="void" end
+    local function validAbi(name) return name=="true" or name=="void" or name=="detect" end
     if not (validAbi(b.AO) or b.AO=="one") or not (validAbi(b.DO) or b.DO=="one") or (not R37_FIRST_ONLY and not validAbi(b.M))
         or b.motionResult~="one-number" or not current() then return nil,904 end
     r37_io={AO=b.AO,DO=b.DO,M=b.M,current=current,elapsed=function(t) return last-t end,
@@ -2044,7 +2049,7 @@ local function module1()
 -- No service construction or device operation at module load.
 -- provider is a project interface, NOT an assumed FAIRINO global.
 local PROGRAM="R37_AUTO.lua"
-local SOURCE="f3971007b214e4f5897520984210ca0cf2ad29de0b3f7d76091942512fca9b76"
+local SOURCE="e12daeea2577d89a2a3d047b43a1b1b3c998ecffeb44a5e855473c0ed171998a"
 local TABLE="point_table_R37_ALL_VM.db"
 local TABLE_SHA="0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016"
 local DESIGN_LUA="149f32f60d1b74512babba684d719e9a146ca8307fdcdcaca0d8b271a2104380"
@@ -2057,7 +2062,7 @@ local function one(...)
     if select("#",...)==1 then return (...) end
 end
 local function abi(v)
-    return v=="true" or v=="void"
+    return v=="true" or v=="void" or v=="detect"
 end
 local function waited(...)
     return select("#",...)==0 or (select("#",...)==1 and ((...)==nil or (...)==1))
@@ -2190,7 +2195,7 @@ end
 local function module2()
 -- Module only. exchange is injected by an independently bound host. No API name,
 -- network address, native time source, role or controller evidence is assumed.
-local function connect(exchange,read)
+local function connect(exchange,read,confirmTick)
     if not type or type(ModbusSlaveReadAI)~="function" or type(exchange)~="function" or type(select)~="function" or type(ipairs)~="function"
         or type(math)~="table" or type(math.huge)~="number" or type(math.abs)~="function"
         or type(math.ceil)~="function" or type(math.floor)~="function" or type(math.min)~="function" then return nil end
@@ -2250,6 +2255,7 @@ local function connect(exchange,read)
             or (last and (r.at<last or r.at-last>=2200)) then return abort() end
         local t=localMs()
         if not t or t<before or t-start>=2200 then return abort() end
+        if not confirmTick(raw) then return abort() end
         if previous~=raw then previous=raw;changedAt=r.at end
         if r.at-changedAt>=2200 then return abort() end
         sid,revision,last=r.session,r.revision,r.at
@@ -2330,18 +2336,30 @@ return connect
 
 end
 local function module3()
--- No shared accumulator or previous word. Both tasks read the same epoch.
--- Every caller checks its own interval. Never turn a rewind into a wrap.
-local function timer()
+-- HR103 carries the low word. Only a matching socket reply can advance
+-- the full-width reference. A stale, reversed or distant tick expires.
+-- Both tasks can read. Only the serialized exchange confirms a tick.
+local function timer(initial)
+    local period,anchor=30000,initial
+    if type(anchor)~="number" or anchor<1 or anchor>=period or anchor%1~=0 then return nil end
     local function scalar(...)
         if select("#",...)==1 then return (...) end
     end
-    return function()
+    local function read()
         local tick=scalar(ModbusSlaveReadAI(AI3,1))
-        if type(tick)~="number" or tick<0 or tick>=45000 or tick%1~=0 then return nil end
-        local word=math.floor(tick)
-        return word*4,word
+        if type(tick)~="number" or tick<0 or tick>=period or tick%1~=0 then return nil end
+        local base=anchor
+        local delta=(math.floor(tick)-base%period)%period
+        if delta*4>=2200 then return nil end
+        local full=base+delta
+        return full*4,full
     end
+    local function confirmTick(full)
+        if type(full)~="number" or full%1~=0 or full<anchor or (full-anchor)*4>=2200 then return false end
+        anchor=full
+        return true
+    end
+    return read,confirmTick
 end
 return timer
 
@@ -2422,7 +2440,7 @@ local function run(socketId,timeout)
     consumed=true
     local exchange=module4()(socketId,timeout)
     if not exchange then return nil,904 end
-    local h,close=module2()(exchange,module3()())
+    local h,close=module2()(exchange,module3()(begin.word))
     if not h then return nil,904 end
     local result,code=module1()(module0(),h)
     local ended=close()

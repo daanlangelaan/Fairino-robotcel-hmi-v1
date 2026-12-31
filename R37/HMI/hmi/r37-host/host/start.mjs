@@ -9,7 +9,7 @@ import {assemble} from "../build.mjs";
 const m=JSON.parse(readFileSync(new URL("../dist/manifest.json",import.meta.url)));
 const requireOk=(v,msg="R37 transport")=>{if(!v)throw Error(msg);};
 const names={O:"open",C:"current",P:"permit",N:"point",F:"frame",R:"receipt",X:"close"};
-import {checkProof,expiry,duration} from "./q4.mjs";
+import {checkProof,expiry,period} from "./q4.mjs";
 const number=(s,max=0x7fffffff)=>{
   requireOk(/^(0|[1-9][0-9]{0,9})$/.test(s)&&Number(s)<=max,"Ongeldig geheel getal");
   return Number(s);
@@ -25,7 +25,7 @@ function parse(line,key){
   if(k==="N"){requireOk(/^R37P\d{3}$/.test(args[0]));q.name=args[0];}
   if(k==="F"){q.segment=number(args[0]);q.origin=number(args[1],1)===1;}
   if(k==="R"){q.slot=0;q.target=number(args[0],250);q.done=number(args[1],250);q.beat=number(args[2],65535);}
-  return [k,q,number(tick,44999)];
+  return [k,q,number(tick)];
 }
 function encode(k,r){
   const v=[k,r.id,r.session,r.revision,r.at];
@@ -53,7 +53,7 @@ export function bindStart({client,lease,connectedAt=performance.now()}){
   const began=performance.now();
   requireOk(Number.isFinite(connectedAt)&&connectedAt>=0&&connectedAt<=began&&began-connectedAt<m.timeoutMs,
     "Opstartvenster verlopen");
-  requireOk(m.timebase==="Q4"&&m.tickMs===4&&m.durationMs===duration&&peer&&peer!==lease.socket&&peer!==lease.stream&&
+  requireOk(m.timebase==="Q4"&&m.tickMs===4&&m.clockPeriod===period&&m.protocol==="Q4-B2"&&peer&&peer!==lease.socket&&peer!==lease.stream&&
     client?.socket===lease.socket&&client.unitId===1&&typeof client.runExclusive==="function"&&
     typeof lease.session==="string"&&lease.session!=="-"&&/^[A-Za-z0-9_.-]{1,48}$/.test(lease.session)&&
     lease.fixture!==true&&lease.simulated!==true&&lease.revision<=0x7fffffff&&lease.signal instanceof AbortSignal&&!lease.signal.aborted&&
@@ -118,7 +118,7 @@ export function bindStart({client,lease,connectedAt=performance.now()}){
   }
   function arm(){
     clearTimeout(timer);
-    timer=setTimeout(()=>stop("Reactietijd"),epoch===undefined?expiry:Math.min(expiry,Math.max(0,epoch+duration-performance.now())));
+    timer=setTimeout(()=>stop("Reactietijd"),expiry);
   }
   let processing=false;
   async function feed(data){
@@ -182,7 +182,7 @@ export function bindStart({client,lease,connectedAt=performance.now()}){
       clock.cancel();
     },
     cancel:revoke,signal:ended.signal,get closed(){return closed;},get phase(){return phase;},
-    get remainingMs(){return !closed && epoch!==undefined ? Math.max(0,epoch+duration-performance.now()) : undefined;},
+    get elapsedMs(){return !closed && epoch!==undefined ? performance.now()-epoch : undefined;},
     get completion(){return phase==="closed"?host.completion:undefined;},
     get reason(){return reasonText;},get currentCalls(){return queries;}});
 }

@@ -18,7 +18,8 @@ local function reply(kind)
   assert(kind=="true")
   return true
 end
-local function run(filter,valve,condition,ao,dout,master)
+local function run(filter,valve,condition,ao,dout,master,target)
+  target=target or 1
   ao,dout,master=ao or "true",dout or "true",master or "true"
   local now,started,writes,moves,grips=0,0,0,0,0
   local last="R37P001"
@@ -39,7 +40,7 @@ local function run(filter,valve,condition,ao,dout,master)
   if condition=="high" then di[13]=1 end
   coils[16]=1
   local env={type=type,select=select,math=math,ipairs=ipairs,pairs=pairs,tonumber=tonumber,
-    reader={AO=ao,DO=dout,M=master,current=function() return true end,
+    reader={AO="detect",DO="detect",M="detect",current=function() return true end,
       invalid=function() error("Invalid simulated receipt") end,elapsed=function(t) return now-t end}}
   for name in body:gmatch("CELL_[A-Z_]+") do env[name]=name end
   for name in body:gmatch("HMI_[A-Z_]+") do env[name]=name end
@@ -53,7 +54,7 @@ local function run(filter,valve,condition,ao,dout,master)
     coils[p+1]=v
     if p==0 then
       if v==1 then grips=grips+1 end
-      local isValve=grips==2 or grips==3
+      local isValve=grips%4==2 or grips%4==3
       di[3],di[4],di[5]=1-v,isValve and 0 or v,isValve and v or 0
       if v==0 and last=="R37P081" and condition~="low" then di[13]=1 end
     elseif p==1 then di[6],di[7]=1-v,v
@@ -65,7 +66,7 @@ local function run(filter,valve,condition,ao,dout,master)
   end
   env.ModbusSlaveReadAI=function(k)
     if k=="HMI_HEARTBEAT" then return math.floor(now/700) end
-    assert(k=="HMI_BATCH_TARGET");return 1
+    assert(k=="HMI_BATCH_TARGET");return target
   end
   env.ModbusSlaveReadDI=function(k) return k=="HMI_START_REQ" and started or 0 end
   env.ModbusSlaveWriteAO=function(k,_,v) reg[k]=v[1];return reply(ao) end
@@ -75,7 +76,7 @@ local function run(filter,valve,condition,ao,dout,master)
   local poll,process=assert(load(body,"R37 process","t",env))()
   assert(not poll(now).start)
   now=700
-  assert(poll(now).accepted and reg.CELL_BATCH_TARGET_ECHO==1)
+  assert(poll(now).accepted and reg.CELL_BATCH_TARGET_ECHO==target)
   show("ready")
   if pipe then assert(io.read("*l")=="START 1") end
   now=704;started=1
@@ -96,7 +97,7 @@ local function run(filter,valve,condition,ao,dout,master)
     end,
     wait=function(ms)
       now=now+ms
-      if railAt and now>=railAt and condition~="retained" then di[13]=0 end
+      if railAt and now>=railAt and condition~="retained" then di[13]=0;railAt=nil end
       return true
     end,
     enqueue=function(key,token,route,index,edge,targets)
@@ -121,8 +122,9 @@ local function run(filter,valve,condition,ao,dout,master)
     assert(last==({high="R37P001",low="R37P081",retained="R37P086"})[condition],last)
     if condition=="high" then assert(moves==0 and writes==0) end
   else
-    assert(code==0 and done==1 and receipt.complete and receipt.done==1 and writes==16,
+    assert(code==0 and done==target and receipt.complete and receipt.done==target and writes==16*target,
       string.format("F%dV%d code %s done %s point %s outputs %d",filter,valve,code,done,last,writes))
+    assert(env.reader.AO==ao and env.reader.DO==dout and env.reader.M==master)
     assert(last=="R37P001" and di[13]==0)
     for i=1,15 do assert(coils[i]==0) end
   end
@@ -132,7 +134,7 @@ local function run(filter,valve,condition,ao,dout,master)
     assert(poll(now).complete)
     show("end2")
   end
-  return moves,writes
+  return moves,writes,now
 end
 if pipe then run(1,1);return end
 local moves,writes=0,0
@@ -149,3 +151,6 @@ for _,ao in ipairs(choices) do for _,dout in ipairs(choices) do
   for _,master in ipairs({"true","void"}) do run(1,1,nil,ao,dout,master) end
 end end
 print("R37 Lua · 18 gemodelleerde combinaties van Modbus-retourtypen op F1V1")
+local steps,outputs,ms=run(1,1,nil,"void","one","true",250)
+assert(ms>180000)
+print("R37 Lua · 250 stuks · "..steps.." bewegingen · "..outputs.." procesopdrachten · "..ms.." virtuele ms")

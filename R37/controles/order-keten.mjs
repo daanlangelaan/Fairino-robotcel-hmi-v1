@@ -37,16 +37,16 @@ for(const local of [false,true])test((local?"Lokale order en CO100":"Stationsdie
   await b.choose("newStart");
   assert.ok((await b.poll()).tickets.length);
   if(local){
-    await assert.rejects(s.line("VRIJ 1"));
-    await assert.rejects(s.line("PRODUCTIE 1 one one one"));
+    await assert.rejects(s.send("permit"));
+    await assert.rejects(s.send("prepare",251));
     s.badFile=true;
-    await assert.rejects(s.line("PRODUCTIE 1 true true true"),/wijkt af/);
+    await assert.rejects(s.send("prepare"),/wijkt af/);
     s.badFile=false;
-    await s.line("PRODUCTIE 1 true true true");
+    await s.send("prepare");
     s.owner=b.owner.productionLease.read();
     assert.equal(s.owner.startCommitted,false);
     assert.equal(s.owner.motionPermit,false);
-    await assert.rejects(s.line("VRIJ 1"));
+    await assert.rejects(s.send("permit"));
   }else{
     production(s);
     s.owner.target=1;
@@ -58,11 +58,11 @@ for(const local of [false,true])test((local?"Lokale order en CO100":"Stationsdie
   assert.equal(s.sends,0);
   s.programState=2;
   if(local){
-    await assert.rejects(s.line("VRIJ 2"));
+    await assert.rejects(s.send("permit",2));
     s.mode=1;
-    await assert.rejects(s.line("VRIJ 1"));
+    await assert.rejects(s.send("permit"));
     s.mode=0;
-    await s.line("VRIJ 1");
+    await s.send("permit");
     assert.deepEqual(s.writes,[]);
   }else{
     s.owner.motionPermit=true;

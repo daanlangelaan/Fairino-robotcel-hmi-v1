@@ -7,7 +7,7 @@ const file=name=>new URL(name,import.meta.url);
 const sha=data=>createHash("sha256").update(data).digest("hex");
 function must(x,reason){if(!x)throw Error(reason);}
 const base=read(file("bron/Q4.json"));
-must(sha(base)==="aae304509b096978eef5f50a718fecb7f7ffc15e73d8db01e1656ba07bbeead2","Onbekend bronmanifest");
+must(sha(base)==="3a25d55cfe8bedac040a4cf7f7d70ff96a398dfc92b8b1ec814a6c2394661814","Onbekend bronmanifest");
 const m=JSON.parse(base);
 
 export function assemble(p){
@@ -39,7 +39,7 @@ export function assemble(p){
   s=s.slice(0,-11)+main;
   must(s.endsWith("return main()\n") && s.split("=run(id,timeout,begin)").length===2 &&
        sha(moduleSource(0))===m.programSha && sha(moduleSource(1))===m.entrySha,"Ongeldige ingang");
-  return {code:s,manifest:{...m,baseBundleSha:m.bundleSha,bundleSha:sha(s),...p,protocol:"Q4-B1"}};
+  return {code:s,manifest:{...m,baseBundleSha:m.bundleSha,bundleSha:sha(s),...p,protocol:"Q4-B2"}};
 }
 if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
   must(process.argv.length===3,"node build.mjs <beoordeeld-profiel.json>");

@@ -165,6 +165,7 @@ export function localWielandOwner(options) {
     get doorBound(){return station?.doorBound===true;},
     get productionBound(){return station?.programBound===true;},
     get transferActive(){return !!air?.transferred && !!station?.lease && !station.lease.signal.aborted;},
+    get orderPanel(){return station?.orderPanel;},
     get programSource(){return station?.program;},
     get productionLease(){return station?.lease;},
     programControl:state=>!!station?.program && state.productionAir===true && !state.supplyLost &&

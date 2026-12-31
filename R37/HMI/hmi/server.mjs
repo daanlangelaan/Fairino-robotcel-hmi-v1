@@ -1170,7 +1170,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.1-minipc.4",
+    hmiRelease:"3.7.2-productie.1",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
@@ -1301,6 +1301,12 @@ async function createSnapshot() {
   if (n9Changes || simulator?.n9) sample.n9 = n9Operations(sample,n9Changes,Date.now(),robotSample?.displayStarted);
   if(automaticField && localCabinet && field?.n9Operator) {
     sample.operations=production.view(sample,n9Idle());
+    if(n9Owner?.orderPanel && !production.spent && op?.phase==="released" && !op.busy &&
+        n9Idle() && !robotStartupAction && !queryPaused && !n9End && !field.valves?.busy){
+      const stage=n9Owner.orderPanel.view();
+      sample.handoff=stage;
+      if(stage.issue && !sample.operations.ticket)sample.operations.message=stage.issue;
+    }
     if(production.spent)sample.product.selectable=false;
     // A verified, one-use production lease closes its cabinet authority.
     // Explain the receipt without changing any authority or assuming a stop.
@@ -1393,6 +1399,31 @@ async function handleApi(req, res, url) {
       field.n9Operator.interrupt();
       throw error;
     }
+    return true;
+  }
+  if(req.method==="POST" && req.url==="/api/production/handoff"){
+    const panel=n9Owner?.orderPanel;
+    requireCondition(automaticField && localCabinet && field?.n9Operator && !simulator && !n9Trial &&
+      panel && n9ControlOrigin(req) && req.headers["sec-fetch-site"]==="same-origin" &&
+      !Object.keys(req.headers).some(k=>/^(forwarded|x-forwarded-)/i.test(k)) &&
+      req.headers["content-type"]?.split(";")[0]==="application/json","Alleen lokaal met productietoezicht.");
+    const body=await readJson(req);
+    const attached=()=>{
+      if(req.aborted || res.destroyed || req.socket.destroyed || shuttingDown || n9Owner.signal.aborted ||
+        field.valves?.busy || n9End || robotStartupAction || queryPaused || production.spent || !n9Idle())return false;
+      const status=field.status(),op=n9ProgramState(status);
+      return op.phase==="released" && !op.busy && !op.interrupted && !op.supplyLost && !op.pressureIssue &&
+        !status.powerUncertain && !status.resetFault && !status.busy && (body.step==="prepare"
+          ? op.valveSession===true && op.guardedAir===true : op.programControl===true);
+    };
+    requireCondition(attached(),"Bediening onderbroken");
+    if(body.step==="permit"){
+      const p=(await snapshot()).product;
+      requireCondition(p?.confirmed===body.target && p.hmiFresh && p.luaFresh && !p.outputIssue &&
+        !p.preparing && p.targetEcho===body.target,"Controleer het ingestelde aantal en beide tellers");
+    }
+    await panel.submit(body,attached);
+    sendJson(res,200,await snapshot());
     return true;
   }
   if(req.method==="POST" && req.url==="/api/production/start"){

@@ -126,7 +126,7 @@ export function stationLink(options,power,occupied){
     }
   }):undefined;
   const seen=new Set();
-  return Object.freeze({program,sample,status,hasProduction,
+  return Object.freeze({program,sample,status,hasProduction,orderPanel:source.local?source.orderPanel:undefined,
     get doorBound(){return !lease && sample()?.doorControl===true;},
     get programBound(){return !!program && !!lease && !lease.signal.aborted && sample()?.programControl===true;},
     get lease(){return lease;},

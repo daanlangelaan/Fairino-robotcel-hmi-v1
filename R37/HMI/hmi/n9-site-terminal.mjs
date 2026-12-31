@@ -9,7 +9,7 @@ import {consolePath,localPolicy,readFrames,sendFrame} from "./n9-site-source.mjs
 
 // DI12 only determines which factual statement to show. It cannot
 // establish either physical isolation or operator presence.
-export async function localDeclaration(page,read,supplied) {
+export async function localDeclaration(page,read,supplied,chooseProduction) {
   if(typeof supplied!=="boolean")return;
   const word=supplied?"CEL VRIJ":"LUCHT AF";
   page("Longus R37 · lokaal toezicht\n"+
@@ -26,9 +26,14 @@ export async function localDeclaration(page,read,supplied) {
         "Beweging en externe start zijn onafhankelijk\n"+
         "verhinderd, ook als SI en ACT actief zijn.\n")+
     "\nBevestig alleen als dit klopt. Typ "+word+" en druk Enter. Anders Ctrl+C.\n"+
+    (supplied && chooseProduction ?
+      "Voor productie kun je in plaats daarvan CEL PRODUCTIE typen. Daarmee bevestig je ook de actieve tabel R37, "+
+      "Modbus_0 naar M31, de slave-indeling met AI3, socket 0, exclusieve bediening en de HMI als enige opdrachtgever.\n"+
+      "Ik blijf aanwezig voor de afzonderlijke keuzes op het bedienpaneel, inclusief Lua starten en de order vrijgeven.\n" : "")+
     "Deze bevestiging schakelt niets. Elke opdracht blijft een aparte handeling in de HMI.");
   const confirm=await read();
-  if(confirm!==word+"\n" && confirm!==word+"\r\n")return;
+  if(supplied && chooseProduction && ["CEL PRODUCTIE\n","CEL PRODUCTIE\r\n"].includes(confirm))chooseProduction();
+  else if(confirm!==word+"\n" && confirm!==word+"\r\n")return;
   return Object.freeze(supplied
     ? {supervising:true,exclusive:true,areaClear:true,otherControlsExcluded:true}
     : {exclusive:true,airIsolated:true,motionBlocked:true,externalStartBlocked:true});
@@ -79,26 +84,8 @@ export async function attendedTerminal({expected,gid,validate,page,finish,closed
     } catch {stop();}
     finally {busy=false;}
   }
-  let pending=false;
-  const help="Voor een lokale order bevestig je met PRODUCTIE n AO DO M de actieve R37-punttabel,\n"+
-    "Modbus_0 (M31), slave-indeling incl. AI3, socket 0, exclusief schrijverschap en de drie gecontroleerde retourtypen.\n"+
-    "n = aantal. AO en DO = one, true of void. M = true of void. Geen waarde gokken.\n"+
-    "Vanaf de Q4-koppeling geldt de grens van 180 s voor voorbereiding en order samen.\n"+
-    "VRIJ n geeft die order vrij voor beweging. Start productie blijft een aparte knop in de HMI.\n";
-  async function productionInput(data){
-    try{
-      if(!ready || !enclosed || pending)return stop();
-      const line=String(data).trimEnd();
-      if(!/^(?:PRODUCTIE [1-9]\d{0,2} (?:one|true|void) (?:one|true|void) (?:true|void)|VRIJ [1-9]\d{0,2})$/.test(line) ||
-         ![line+"\n",line+"\r\n"].includes(String(data))){
-        page("Geen geldige opdracht.\n"+help+text);return;
-      }
-      pending=true;
-      await validate();
-      verify();
-      sendFrame(custody,{type:"order",session:binding.session,at:Number(process.hrtime.bigint())/1e6,line});
-    }catch{stop();}
-  }
+  let production=false;
+  const help=()=>production?"Productiebediening op de HMI beschikbaar na Wieland Start.\n":"";
   async function ask(s,di12){
     try{
       await validate(s);
@@ -109,15 +96,15 @@ export async function attendedTerminal({expected,gid,validate,page,finish,closed
         const result=await Promise.race([once(process.stdin,"data"),closed]);
         return ended?"":String(result?.[0]??"");
       };
-      declaration=await localDeclaration(page,read,di12);
+      declaration=await localDeclaration(page,read,di12,()=>{production=true;});
       if(!declaration || ended)return stop();
-      process.stdin.on("data",productionInput);
+      process.stdin.on("data",stop);
       await validate();
       verify();
       enclosed=declaration.supervising===true;
       clearTimeout(expire);
       expire=setTimeout(stop,10000);
-      sendFrame(s,{type:"acknowledged",session:promptId,di12});
+      sendFrame(s,{type:"acknowledged",session:promptId,di12,production});
     }catch{stop();}
   }
   function accept(s){
@@ -140,16 +127,11 @@ export async function attendedTerminal({expected,gid,validate,page,finish,closed
           crc:policy.crc,revision:policy.revision,review:policy.review};
         void presence(true);
       } else {
-        if(ready && pending && f.type==="orderStatus" && f.session===binding.session &&
-           typeof f.message==="string" && Object.keys(f).length===3){
-          pending=false;
-          page(f.message+"\n\n"+help+text);return;
-        }
         if(!seq || ready || f.type!=="ready" || !Object.keys(binding).every(k=>binding[k]===f[k]))return stop();
         clearTimeout(expire);
         ready=true;
         page("HMI · lokaal toezicht actief. Er is niets geschakeld.\n"+
-          (enclosed ? "Luchttoevoer aangesloten. Controleer de metingen onder Onderhoud → Pneumatiek.\n"+help
+          (enclosed ? "Luchttoevoer aangesloten. Controleer de metingen onder Onderhoud → Pneumatiek.\n"+help()
             : "Perslucht ter plaatse als afgesloten bevestigd.\n")+
           "Houd de cel vrij en in zicht. Start en Stop zijn afzonderlijke opdrachten.\n"+text);
       }
@@ -162,7 +144,7 @@ export async function attendedTerminal({expected,gid,validate,page,finish,closed
     await closed;
   } finally {
     ended=true;
-    process.stdin.off("data",productionInput);
+    process.stdin.off("data",stop);
     clearTimeout(expire);clearInterval(timer);
     custody?.destroy();
     if(gate?.listening)gate.close();

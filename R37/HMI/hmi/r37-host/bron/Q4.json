@@ -1,13 +1,14 @@
 {
   "timebase": "Q4",
   "tickMs": 4,
-  "durationMs": 180000,
   "program": "R37_AUTO.lua",
-  "programSha": "f3971007b214e4f5897520984210ca0cf2ad29de0b3f7d76091942512fca9b76",
-  "entrySha": "be9e5c79ced2d5a90871a9668731f7786d3c54bd7a25f0a4287ca852fb53515e",
+  "programSha": "e12daeea2577d89a2a3d047b43a1b1b3c998ecffeb44a5e855473c0ed171998a",
+  "entrySha": "51bcc4f23185b5345750e28dc30d1c19b354d5ea6f1840b5320dbf58774546a9",
   "clockAlias": "AI3",
   "designSha": "149f32f60d1b74512babba684d719e9a146ca8307fdcdcaca0d8b271a2104380",
   "tableName": "point_table_R37_ALL_VM.db",
   "tableSha": "0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
-  "bundleSha": "7e4210905c45be63b5d1b3ba745f4283535ccc93d505364a8145b500d9e697b5"
+  "bundleSha": "78335f67f636c756b0eee763c53a6a7f4dc70475b0b8a4cc3eccd85ce976e568",
+  "clockPeriod": 30000,
+  "connectTimeoutMs": 180000
 }

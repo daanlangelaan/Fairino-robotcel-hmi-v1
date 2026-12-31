@@ -60,7 +60,7 @@ export async function listenFR5({client,signal,claim}){
     }catch(e){stop(e);}
   });
   // Stop accepting peers when this attempt expires, never reopen automatically.
-  deadline=setTimeout(()=>stop(Error("Geen FR5-verbinding binnen het venster")),m.durationMs);
+  deadline=setTimeout(()=>stop(Error("Geen FR5-verbinding binnen het venster")),m.connectTimeoutMs);
   try{
     srv.listen({host:station.host,port:station.port,exclusive:true},()=>{
       if(stopped){srv.close();return;}

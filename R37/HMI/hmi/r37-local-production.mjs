@@ -7,15 +7,15 @@ import {productionInputs} from "./r37-production.mjs";
 import {validTarget} from "./r36-product.mjs";
 import {stopProcessImage} from "./n9-cabinet.mjs";
 import {inspectFR5} from "./r37-fr5-files.mjs";
+import {startLoaded} from "./r37-run.mjs";
 import {sendOrderEdge} from "./r37-start-edge.mjs";
 
 const origin=q=>q?.length===6 && [0,-90,105,0,15,-15].every((v,i)=>
   Number.isFinite(q[i]) && Math.abs(q[i]-v)<=0.02);
 const fresh=(t,age=maxAge)=>Number.isFinite(t) && t>=0 && performance.now()>=t && performance.now()-t<age;
-const setup=/^PRODUCTIE ([1-9]\d{0,2}) (one|true|void) (one|true|void) (true|void)$/;
-const release=/^VRIJ ([1-9]\d{0,2})$/;
-export function localProduction(key,signal,transport,site,download){
+export function localProduction(key,signal,transport,site,download,pair){
   const life=new AbortController(),claim=new AbortController();
+  let ticket,runSent=false;
   let listener,order,pending=false,permit=false,committed=false,issue;
   function close(){
     if(life.signal.aborted)return;
@@ -26,17 +26,20 @@ export function localProduction(key,signal,transport,site,download){
   function message(){
     if(life.signal.aborted)return "Lokale overdracht afgesloten.";
     if(pending)return "FR5-programma en punttabel controleren.";
-    if(!order)return issue || "Productie voorbereiden via het lokale toezichtvenster.";
+    if(!order)return issue || (closedPresence(site.supervision.productionOperator())
+      ? "Kies het aantal op het bedienpaneel en druk op Order voorbereiden."
+      : "Onderhoud. Kies CEL PRODUCTIE bij de lokale aanmelding voor productiebediening.");
     if(!permit){
       const h=site.runtime().host;
-      if(h?.phase==="listening")return "HMI luistert op 18737. Wacht op handmatige start van R37_AUTO.lua op de FR5.";
-      return "Controleer aantal "+order.target+" in de HMI en wacht op bevestiging. Daarna VRIJ "+order.target+" in lokaal toezicht.";
+      if(h?.phase==="listening")return runSent?"Lua aangevraagd. Wacht op de FR5.":
+        "HMI luistert. Controleer AUTO en aandrijvingen op de FR5. Kies Lua starten.";
+      return "Controleer aantal "+order.target+" in de HMI. Na bevestiging kun je de order vrijgeven.";
     }
     return "";
   }
   function inputs(operator){
     check(!signal.aborted && !life.signal.aborted && !site.external(),"Stationsbron gewijzigd");
-    const p=site.supervision(),{m,w}=site.readBank(),r=transport(),device=site.runtime();
+    const p=site.supervision.productionOperator(),{m,w}=site.readBank(),r=transport(),device=site.runtime();
     check(closedPresence(p) && p.session===operator && p.exclusive && p.areaClear &&
       p.otherControlsExcluded && ["invocation","program","crc","revision","review"].every(k=>p[k]===key[k]),
       "Lokaal toezicht ontbreekt of is gewijzigd");
@@ -98,7 +101,7 @@ export function localProduction(key,signal,transport,site,download){
       "Wacht op de aangesloten R37_AUTO in AUTO, stil op R37P001 met aandrijving aan");
     check(b.target===order.target && b.echo===order.target && b.state===30 && b.comms &&
       !b.running && !b.complete && !b.otherRequest && !b.requested && !b.glue &&
-      b.count===0 && b.done===0,"Wacht op aantal "+order.target+" en gereedmelding van de FR5");
+      b.count===0 && b.done===0,"Controleer aantal "+order.target+". Kies Instellen als het afwijkt en wacht op bevestiging door de FR5.");
     const issues=productionInputs(m.di);
     check(!issues.length,issues[0]);
     return true;
@@ -111,46 +114,83 @@ export function localProduction(key,signal,transport,site,download){
       return await sendOrderEdge(order.client,order.socket,q,ready,()=>{committed=true;});
     }catch(e){close();throw e;}
   }
-  async function command(line,p){
-    const now=site.supervision();
-    check(!pending && listener && closedPresence(p) && closedPresence(now) && now.session===p.session &&
-      now.opened===p.opened && !life.signal.aborted,
-      "Lokaal toezicht of HMI nog niet beschikbaar");
-    const grant=release.exec(line);
-    if(grant){
-      check(order && p.session===order.operator && +grant[1]===order.target && !permit && ready(),
-        "Geen passende voorbereide order");
-      permit=true;
-      return "Order "+order.target+" bevestigd. Kies Start productie in de HMI.";
+  function action(p){
+    if(!closedPresence(p) || pending || !listener || signal.aborted || life.signal.aborted || committed || permit)return;
+    if(!order){
+      const v=before(p.session);
+      return {step:"prepare",counter:v.w.eventCounter,socket:v.r.socket};
     }
-    const match=setup.exec(line);
-    check(!order && match && validTarget(+match[1]),"Controleer de order en de drie retourtypen");
-    pending=true;
+    const {device,r}=live();
+    if(device.host?.phase==="listening" && r.programState===1 && !runSent)
+      return {step:"run",counter:order.counter,socket:order.socket,target:order.target};
+    if(ready())return {step:"permit",counter:order.counter,socket:order.socket,target:order.target};
+  }
+  function view(){
     try{
-      const first=before(p.session);
+      const p=site.supervision.productionOperator();
+      const a=action(p);
+      if(!a){ticket=undefined;return {target:order?.target};}
+      if(!ticket || !fresh(ticket.at,20000) || ticket.operator!==p.session ||
+         a.step!==ticket.step || a.counter!==ticket.counter || a.socket!==ticket.socket)
+        ticket={...a,id:randomUUID(),at:performance.now(),operator:p.session};
+      return {step:a.step,ticket:ticket.id,target:a.target};
+    }catch(e){ticket=undefined;return {issue:e.message,target:order?.target};}
+  }
+  async function submit(body,attached){
+    const offered=view(),t=ticket;
+    check(t && body && Object.keys(body).sort().join(",")==="confirmed,step,target,ticket" &&
+      body.confirmed===true && offered.ticket===body.ticket && body.step===t.step &&
+      validTarget(body.target) && (!order || order.target===body.target) && attached(),
+      "Orderkeuze verlopen of ander aantal");
+    ticket=undefined;
+    pending=true;
+    const valid=()=>{
+      const p=site.supervision.productionOperator();
+      return !signal.aborted && !life.signal.aborted && fresh(t.at,20000) && closedPresence(p) &&
+        p.session===t.operator && attached();
+    };
+    try{
+      if(t.step==="permit"){
+        check(valid() && !permit && ready(),"Ordervrijgave verlopen");
+        permit=true;
+        return;
+      }
+      if(t.step==="run"){
+        const {device}=live();
+        const allowed=()=>{
+          if(!valid() || runSent || permit || committed)return false;
+          const v=live(),b=v.r.mb;
+          return v.device.rpc===device.rpc && v.device.host?.phase==="listening" &&
+            v.r.programState===1 && !b.running && !b.glue && !b.otherRequest && !b.requested &&
+            !productionInputs(v.m.di).length;
+        };
+        check(allowed(),"Programmakeuze vervallen");
+        await inspectFR5(device.rpc,claim.signal,download);
+        await startLoaded(device.rpc,claim.signal,allowed,()=>{runSent=true;},pair);
+        return;
+      }
+      const first=before(t.operator);
       const files=await inspectFR5(first.device.rpc,signal,download);
-      const last=before(p.session);
-      check(listener && first.w.eventCounter===last.w.eventCounter && first.r.socket===last.r.socket &&
+      const last=before(t.operator);
+      check(valid() && listener && t.counter===last.w.eventCounter && t.socket===last.r.socket &&
+        first.w.eventCounter===last.w.eventCounter && first.r.socket===last.r.socket &&
         first.device.client===last.device.client && first.device.rpc===last.device.rpc,
         "FR5 of kast gewijzigd tijdens de bestandscontrole");
-      const [,n,AO,DO,M]=match;
-      order=Object.freeze({id:randomUUID(),operator:p.session,counter:last.w.eventCounter,
-        target:+n,files,declared:true,socket:last.r.socket,client:last.device.client,
-        profile:{AO,DO,M,frameStep:1,motionResult:"one-number",maxFrameAgeMs:200,
+      order=Object.freeze({id:randomUUID(),operator:t.operator,counter:t.counter,
+        target:body.target,files,declared:true,socket:t.socket,client:last.device.client,
+        profile:{AO:"detect",DO:"detect",M:"detect",frameStep:1,motionResult:"one-number",maxFrameAgeMs:200,
           segmentTimeoutMs:3000,toleranceDeg:0.02}});
       await listener(Object.freeze({session:key.session,revision:key.revision,fixture:false,
         signal:claim.signal,read,requestStart,revoke:close}));
       live();
-      return "Bestanden gelijk. HMI luistert voor R37_AUTO.lua. De FR5 is niet gestart. "+
-        "Na koppeling aantal "+n+" bevestigen in de HMI, daarna VRIJ "+n+".";
     }catch(e){
       issue=e.message;
-      if(order)close();
+      if(t.step==="prepare" && order || t.step==="run" && runSent)close();
       throw e;
     }finally{pending=false;}
   }
-  site.supervision.onProduction(command);
-  return Object.freeze({...key,local:true,fixture:false,signal:life.signal,read:sample,message,
+  const orderPanel=Object.freeze({view,submit});
+  return Object.freeze({...key,local:true,orderPanel,fixture:false,signal:life.signal,read:sample,message,
     bindProgramRequest(fn){
       check(!listener && typeof fn==="function","Dubbele aansluiting op productie");
       listener=fn;

@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 const m=JSON.parse(readFileSync(new URL("../dist/manifest.json",import.meta.url)));
 const local=createHash("sha256").update(readFileSync(new URL("../dist/R37_AUTO.lua",import.meta.url))).digest("hex");
-import {tickAt,checkProof,expiry} from "./q4.mjs";
+import {tickAt,checkProof,expiry,registerWord} from "./q4.mjs";
 const users=new WeakSet();
 const check=v=>{if(!v)throw Error("HR103 niet bevestigd");};
 const read=async req=>{
@@ -65,19 +65,20 @@ export function clockSource(client,lease,alias,epoch,validate){
         return await client.runExclusive(async req=>{
           guard(start);
           const old=await read(req);guard(start);
-          check(!last||last.value===old);
+          check(!last||registerWord(last.value)===old);
           const at=performance.now(),value=tickAt(epoch,at);
           check(!last||value>=last.value);
-          if(old===value)return false;
+          const word=registerWord(value);
+          if(old===word)return false;
           // A controller can report the new value just before FC03 confirms it.
           // Wait for that same write only. Never accept an unconfirmed word.
           let done;
           const wait=new Promise(resolve=>{done=resolve;});
           pending={value,done,wait};
-          const pdu=Buffer.from([6,0,103,value>>8,value&255]);
+          const pdu=Buffer.from([6,0,103,word>>8,word&255]);
           const result=await req(Buffer.from(pdu));guard(start);
           check(Buffer.isBuffer(result)&&result.equals(pdu));
-          const after=await read(req);guard(start);check(after===value);
+          const after=await read(req);guard(start);check(after===word);
           last=Object.freeze({timebase:"Q4",epoch,at,value,socket,session,revision,alias});
           for(const [w,p] of confirmed)if(at-p.at>=expiry)confirmed.delete(w);
           confirmed.set(value,last);

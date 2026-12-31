@@ -66,7 +66,7 @@ const stamp=(type,key)=>({type,protocol:code,...keyOf(key)});
 export function stationForSite(key,signal,transport,site) {
   // Select exactly once. Never switch sources on a disconnect.
   const external=()=>!!lstatSync(inputPath,{throwIfNoEntry:false});
-  if(site?.supervision?.onProduction && site.runtime && !external())
+  if(site?.supervision?.productionOperator && site.runtime && !external())
     return localProduction(key,signal,transport,{...site,external});
   const life=new AbortController();
   const localStart=performance.now(),began=now(),offset=began-localStart;

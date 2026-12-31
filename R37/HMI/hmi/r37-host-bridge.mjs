@@ -1,4 +1,4 @@
-// R37 0655a126 / Q4-B1. No listener on import. The existing session owner
+// R37 / Q4-B2. No listener on import. The existing session owner
 // supplies the trusted evidence, including explicit rights and their revocation.
 import net from "node:net";
 import {performance} from "node:perf_hooks";
@@ -14,7 +14,7 @@ const fresh=(at,t,ms=ttl)=>Number.isFinite(at)&&at>=0&&t>=at&&t-at<ms;
 const names=[program,"/fruser/"+program,"/usr/local/etc/controller/lua/"+program];
 const used=new WeakSet();
 check(program==="R37_AUTO.lua"&&m.program===program&&ttl===2200&&m.timeoutMs===1800&&
-  m.bundleSha==="0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497"&&
+  m.bundleSha==="e2c781b801634a9d4152b2e52d148943785b2346fdda7f742a8038279c925b54"&&
   m.tableSha==="0156c359e59e7a2712836b0cf8cc3c0c1052256dc869b627d3b5ae75de981016",
   "Andere R37-kandidaat");
 
@@ -233,7 +233,7 @@ export async function startR37Host({client,owner,checkScope}={}){
   function view(){
     const t=now();
     return {phase:ended?(fault?"refused":"closed"):link?.phase??"listening",reason:fault,
-      remainingMs:link?.remainingMs,frames,images,domain:"performance.now",program,bundleSha:m.bundleSha,tableName:m.tableName,tableSha:m.tableSha,
+      elapsedMs:link?.elapsedMs,frames,images,domain:"performance.now",program,bundleSha:m.bundleSha,tableName:m.tableName,tableSha:m.tableSha,
       current:!ended&&!ending?.sent&&!!sample&&frames>=2&&frame?.accepted===true&&fresh(lastProof,t)&&
         fresh(sample.at,t)&&fresh(frame.at,t,frame.maxAgeMs)&&!!liveStream()&&!!modbus(),
       lastPoll:sample&&{...sample,ageMs:t-sample.at},

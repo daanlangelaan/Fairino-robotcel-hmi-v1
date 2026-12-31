@@ -1,6 +1,8 @@
 // Real provider, host, queue and session logic. Replace just the network,
 // controller signals and the controller peer. No physical I/O.
 import test from "node:test";
+import {spawn} from "node:child_process";
+import {createInterface} from "node:readline";
 import assert from "node:assert/strict";
 import {once,EventEmitter} from "node:events";
 import {randomUUID} from "node:crypto";
@@ -52,10 +54,17 @@ for(const early of [true,false])test("Lokale Q4-host met HR100, HR101 en HR103 Â
   await b.choose("newStart");
   await b.poll();
   s.target=8;
-  await s.line("PRODUCTIE 1 true true true");
+  s.maintenance=true;
+  await assert.rejects(s.send("prepare"));
+  s.maintenance=false;
+  await s.send("prepare");
   const h=s.bridge;
   t.after(()=>h.cancel());
   const lease=b.owner.productionLease;
+  await s.send("run");
+  await assert.rejects(s.send("run"));
+  assert.equal(s.calls.filter(a=>a[0]==="ProgramRun").length,1);
+  assert.equal(s.sends,0);
   s.programState=2;
   srv.emit("connection",peer);
   await h.connected;
@@ -84,18 +93,40 @@ for(const early of [true,false])test("Lokale Q4-host met HR100, HR101 en HR103 Â
   const timer=setInterval(frame,10);
   t.after(()=>clearInterval(timer));
   const [line]=await greeting;
-  const reply=once(peer,"reply");
-  peer.push(Buffer.from("O|1|-|0|"+s.clock+"|Q4|"+line.split("|")[1]+"\n"));
-  assert.match((await reply)[0],/^O\|1\|/);
+  let lua,lines;
+  if(!early){
+    lua=spawn("texlua",["controles/q4-protocol.lua"],{stdio:["pipe","pipe","inherit"]});
+    t.after(()=>lua.kill());
+    lines=createInterface({input:lua.stdout})[Symbol.asyncIterator]();
+  }
+  async function transfer(kind){
+    const q=(await lines.next()).value;
+    assert.equal(q?.split("|")[0],kind,q);
+    const reply=once(peer,"reply");
+    peer.push(Buffer.from(q+"\n"));
+    const [answer]=await reply;
+    assert.equal(answer.split("|")[0],kind);
+    lua.stdin.write(answer);
+  }
+  if(early){
+    const reply=once(peer,"reply");
+    peer.push(Buffer.from("O|1|-|0|"+s.clock+"|Q4|"+line.split("|")[1]+"\n"));
+    assert.match((await reply)[0],/^O\|1\|/);
+  }else{
+    lua.stdin.write(s.clock+"\n"+line);
+    await transfer("O");
+    lua.stdin.write(s.clock+"\n");
+    await transfer("C");
+  }
   assert.equal(h.view().phase,"serving");
-  assert.ok(h.view().remainingMs>0 && h.view().remainingMs<=180000);
+  assert.ok(h.view().elapsedMs>=0);
   for(let i=0;i<5;i++)await poll();
   assert.ok(selection.view().selectable);
   await selection.submit({name:"HMI_BATCH_TARGET",value:1,orderTicket:selection.view().orderTicket});
   for(let i=0;i<4;i++)await poll();
   assert.equal(s.target,1);
   assert.equal(selection.view().orderState,undefined);
-  await s.line("VRIJ 1");
+  await s.send("permit");
   const {orderId,session:owner,revision}=lease.read();
   const permit=()=>peer.push(Buffer.from(["P",2,owner,revision,s.clock].join("|")+"\n"));
   if(early){
@@ -107,9 +138,9 @@ for(const early of [true,false])test("Lokale Q4-host met HR100, HR101 en HR103 Â
     target:1,signal:lease.signal,current:()=>operation().programControl});
   assert.deepEqual(s.writes,[65280,0]);
   assert.ok(s.ticksDuringStart>0,"De klok staat stil tijdens de startopdracht");
-  const ack=once(peer,"reply");
-  permit();
-  assert.equal((await ack)[0].split("|").at(-1),"1\n");
+  lua.stdin.write(s.clock+"\n");
+  await transfer("P");
+  assert.equal((await lines.next()).value,"OK");
   s.conflict=true;
   await b.poll();
   assert.equal((await h.finished).phase,"refused");

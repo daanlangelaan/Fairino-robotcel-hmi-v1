@@ -8,14 +8,16 @@ import {localProduction} from "../HMI/hmi/r37-local-production.mjs";
 import {station} from "../HMI/hmi/r37-host/host/listen.mjs";
 const bytes=file=>readFileSync(new URL("../HMI/hmi/r37-host/"+file,import.meta.url));
 export function model(){
-  const s={allow:true,programState:1,target:1,writes:[],calls:[],owner:{target:1},sends:0};
+  const s={local:true,allow:true,programState:1,target:1,writes:[],calls:[],owner:{target:1},sends:0};
   const socket=Object.assign(new EventEmitter(),{remoteAddress:station.controller,remotePort:502,localAddress:station.host,
     readable:true,writable:true,destroyed:false});
   const client=new ModbusTcpClient({host:station.controller});
   const rpc={host:station.controller,port:20003,async getProgramState(){return s.programState;},
+    async getRobotErrorCode(){return {mainCode:0,subCode:0};},
     async getLoadedProgram(){return "/fruser/R37_AUTO.lua";},
     async call(method,args){
       s.calls.push([method,args]);
+      if(method==="ProgramRun")return 0;
       if(method==="GetSoftwareVersion")return [0,"FR5","V3.9.5","panel"];
       if(method==="PointTableDownload")assert.deepEqual(args,["point_table_R37_ALL_VM.db"]);
       else {assert.equal(method,"FileDownload");assert.deepEqual(args,[0,"R37_AUTO.lua"]);}
@@ -63,11 +65,13 @@ export function model(){
   const mb=()=>({target:s.target,echo:s.target,comms:true,count:0,done:0,running:false,fault:false,
     softwareStop:false,otherRequest:false,requested:false,glue:false,complete:false,state:30});
   return Object.assign(s,{clock:0,ticksDuringStart:0,socket,client,rpc,download,
-    onProduction:f=>{s.line=line=>f(line,s.console());},
+    send:(step,target=1)=>s.panel.submit({step,target,ticket:s.panel.view().ticket,confirmed:true},()=>true),
     runtime:()=>({client,rpc,host:s.bridge?s.bridge.view():host()}),
     transport:()=>({socket,programState:s.programState,at:performance.now(),mb:mb(),fault:false}),
     station(key,signal,transport,site){
       s.console=site.supervision;
-      return localProduction(key,signal,transport,{...site,external:()=>s.conflict},download);
+      const source=localProduction(key,signal,transport,{...site,external:()=>s.conflict},download,async()=>performance.now());
+      s.panel=source.orderPanel;
+      return source;
     }});
 }

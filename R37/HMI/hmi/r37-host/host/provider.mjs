@@ -59,7 +59,7 @@ export function bindProvider(lease){
       "Bron, sessie of eigendom vervallen");
     if(!profile){
       must([1,2].includes(p.frameStep)&&p.motionApi==="FR-3.9.5"&&
-        ["one","true","void"].includes(p.AO)&&["one","true","void"].includes(p.DO)&&["M"].every(k=>["void","true"].includes(p[k]))&&p.motionResult==="one-number"&&
+        ["one","true","void","detect"].includes(p.AO)&&["one","true","void","detect"].includes(p.DO)&&["M"].every(k=>["void","true","detect"].includes(p[k]))&&p.motionResult==="one-number"&&
         Number.isFinite(p.segmentTimeoutMs)&&p.segmentTimeoutMs>0&&
         Number.isFinite(p.maxFrameAgeMs)&&p.maxFrameAgeMs>0&&p.maxFrameAgeMs<ttl&&
         Number.isFinite(p.toleranceDeg)&&p.toleranceDeg>0&&p.toleranceDeg<=0.02,"Onbevestigde ABI of grenzen");

@@ -46,7 +46,7 @@ async function bench(t,already=false,external){
   const key={session:randomUUID(),invocation,program,crc,revision:2,review:"test"};
   let consoleSession=enclosedConsole(cfg,key);
   const supervision=Object.assign(()=>dry || consoleSession.read(),{airInput:true,onWithdrawal:f=>withdraw=f});
-  if(external?.onProduction)supervision.onProduction=external.onProduction;
+  if(external?.local)supervision.productionOperator=()=>external.maintenance?undefined:supervision();
   function tick(){
     if(!dry)consoleSession.accept({...key,type:seq?"present":"closedPresence",sequence:++seq,
       at:Number(process.hrtime.bigint())/1e6,stopImage:cfg.stopImage,supervising:true,exclusive:true,

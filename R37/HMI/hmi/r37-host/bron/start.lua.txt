@@ -12,7 +12,7 @@ local function invitation(id,timeout)
         local key,sid,rev,word=string.match(line,"^B|([0-9a-f]+)|([a-zA-Z0-9_.%-]+)|([0-9]+)|([0-9]+)|Q4|AI3\n$")
         if not key or #key~=32 or #sid>48 or sid=="-" or #rev>10 or #word>5
             or (#rev>1 and string.match(rev,"^0")) or string.match(word,"^0")
-            or tonumber(rev)>2147483647 or tonumber(word)>=45000 then return nil end
+            or tonumber(rev)>2147483647 or tonumber(word)>=30000 then return nil end
         return {key=key,sid=sid,rev=tonumber(rev),word=tonumber(word)}
     end
     return decode(SocketReceive(id,timeout,0))

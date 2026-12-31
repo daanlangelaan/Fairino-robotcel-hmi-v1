@@ -168,9 +168,16 @@ def status():
     expected=s.get('expectedProgram')
     if expected:print('HMI-referentie ·',expected['name'],expected['sha'])
     print('Stationsbron',op.get('stationInput','geen meting'))
+    panel=s.get('handoff') or {}
+    stage={'prepare':'Order voorbereiden','run':'Lua starten','permit':'Order vrijgeven'}.get(panel.get('step'))
+    product=s.get('product') or {}
+    if panel or s.get('operations'):
+        print('Productie ·',stage or panel.get('issue') or ('Start productie' if (s.get('operations') or {}).get('ticket') else 'geen nieuwe keuze'))
+        print('Aantal · order',panel.get('target'),'· echo',product.get('targetEcho'),'· bevestigd',product.get('confirmed'))
+        print('Tellers actueel · HMI',product.get('hmiFresh'),'· Lua',product.get('luaFresh'))
     host=(s.get('controller') or {}).get('r37Host') or {}
     if host: print('FR5-koppeling',host.get('phase'),host.get('reason') or '')
-    if host.get('remainingMs') is not None: print('Q4 resterend',int(host['remainingMs']//1000),'s')
+    if host.get('elapsedMs') is not None: print('Q4 verstreken',int(host['elapsedMs']//1000),'s')
     print('HMI biedt aan ·', ', '.join(k for k,v in (c.get('permitted') or {}).items() if v is True) or 'geen kastopdracht')
     for item in (s.get('serviceAir') or {}).get('items',[]):
         print(item.get('label'), '·',item.get('feedback'), '·',item.get('reason') or ', '.join(

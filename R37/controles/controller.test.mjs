@@ -8,9 +8,9 @@ import {expectedProgram} from "../HMI/hmi/r37-production.mjs";
 import {fieldSupply} from "../HMI/hmi/service-observations.mjs";
 
 const dist=name=>file(new URL("../HMI/hmi/r37-host/dist/"+name,import.meta.url));
-const sha="0655a126aab9a66aba7f65a4b3a9fc96a3fc614cb0de12ca8a0034fee97c4497";
+const sha="e2c781b801634a9d4152b2e52d148943785b2346fdda7f742a8038279c925b54";
 const code=dist("R37_AUTO.lua");
-test("De Q4-bron bouwt exact de uitgelezen FR5-versie met bijbehorend manifest",()=>{
+test("De Q4-bron bouwt exact de productiebundel met bijbehorend manifest",()=>{
   const built=assemble({socketId:0,timeoutMs:1800});
   assert.equal(createHash("sha256").update(code).digest("hex"),sha);
   assert.equal(expectedProgram.sha,sha);

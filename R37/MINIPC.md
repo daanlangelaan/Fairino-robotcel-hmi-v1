@@ -1,8 +1,8 @@
-# R37 op de mini-pc
+# R37 op de mini-pc en de FR5
 
-**Versie 3.7.1-minipc.4 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
+**3.7.2-productie.1 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
 
-De installatieprocedure wisselt uitsluitend de HMI. De [lokale productieoverdracht](HMI/hmi/r37-local-production.mjs) gebruikt het bestaande toezichtvenster van de mini-pc. De losse stationsdienst hoeft voor die route niet te worden geïnstalleerd. Dit pakket ondersteunt één lokaal bewaakte order per sessie. De Q4-klok van de bestaande Lua is beperkt tot 180 seconden, inclusief het instellen van het aantal en de orderafsluiting. De bediening op de fysieke cel is nog niet beproefd.
+Deze combinatie is in simulatie getest. Er is niets op de cel geïnstalleerd. De installer wisselt alleen de HMI. Hij uploadt geen Lua, verandert de bestaande puntentabel niet en wijzigt geen Wieland-programma.
 
 Dit is een update voor een bestaande installatie. Begin met de controle. Deze leest het lokale profiel en de pakketbestanden. Ze bedient de machine niet. De bestanden in de hoofdmap van de repository horen bij een oudere HMI. Gebruik uitsluitend de map R37 van deze branch.
 
@@ -11,7 +11,7 @@ Dit is een update voor een bestaande installatie. Begin met de controle. Deze le
 Voer dit uit op de mini-pc. Bij een al uitgepakte download volstaat de stap vanaf de map R37.
 
 ```bash
-git clone --single-branch --branch codex/r37-mini-pc https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1.git r37-update
+git clone --single-branch --branch codex/r37-productie https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1.git r37-update
 cd r37-update/R37
 sha256sum --quiet -c SHA256SUMS
 sudo python3 -I minipc.py check
@@ -30,7 +30,9 @@ De update gebruikt systemd, de bestaande dienst `fairino-hmi.service`, gebruiker
 
 Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` ondersteunt de kast en het onderhoud, de deurroute na Stop en de afzonderlijke overdracht naar productie. De simulatie levert geen veldgegevens.
 
-## Een nieuwe export vergelijken
+### Versies controleren
+
+Bewaar vooraf een export van de huidige Lua en de actieve punttabel en noteer de gekozen tabel en programmanaam. De verwachte SHA-256 van het nieuwe controllerbestand is `e2c781b801634a9d4152b2e52d148943785b2346fdda7f742a8038279c925b54`. De oude export begint met `0655a126`. De [referentietabel](HMI/hmi/r37-host/point_table_R37_ALL_VM.db) is ongewijzigd en begint met `0156c359`. De vergelijking van de oude Lua met deze nieuwe HMI hoort een verschil te melden.
 
 Deze optionele opdracht leest lokale bestanden. Het tweede bestand mag je weglaten als er geen binaire uitvoer van de punttabel is. De vergelijking geeft dan ook aan dat alleen de Lua is gecontroleerd. Bij een afwijkend SQLite-bestand geeft de controle zo mogelijk apart aan welke punten of velden verschillen. De bestandsvergelijking blijft bij een verschil negatief.
 
@@ -51,14 +53,16 @@ sudo systemctl stop fairino-hmi.service
 sudo python3 -I minipc.py install
 ```
 
-Ga na een geslaagde installatie verder. Bewaar de afgedrukte herstelopdracht.
+Bewaar de afgedrukte herstelopdracht. Plaats tijdens dezelfde onderhoudsperiode via de lokale Fairino-programmabeheerder de exacte [R37_AUTO.lua uit dist](HMI/hmi/r37-host/dist/R37_AUTO.lua) op de FR5. Selecteer de Lua als gestopt programma. Houd de programmanaam gelijk. Kopieer het ruwe bestand zonder tekstconversie. Behoud de gecontroleerde actieve tabel. Lees beide bestanden terug en gebruik `compare` hierboven met die nieuwe export. Onderzoek een tabelverschil voordat je een bestand vervangt. De code controleert ook bij iedere voorbereiding en programmastart de bestanden op de FR5.
+
+Na de wissel van beide onderdelen kun je de dienst starten en de status bekijken.
 
 ```bash
 sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.4, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.1, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -74,24 +78,24 @@ Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die u
 
 ### Eén lokale productieorder
 
-De HMI neemt de geladen Lua en de punttabel niet over van een andere installatie. De [bestandscontrole](HMI/hmi/r37-fr5-files.mjs) vraagt de bestanden op via de bestaande FR5-verbinding en vergelijkt ze byte voor byte met het manifest. De naam van een opgevraagd bestand bewijst op zichzelf niet dat deze tabel actief is. Controleer de actieve tabel en de controllerconfiguratie lokaal. De operator bevestigt die gegevens, de exclusieve bediening en de volgende koppelingen bij de orderaanvraag.
+Deze route gebruikt het bestaande lokale toezichtvenster. Bij de aanmelding met aangesloten toevoer kies je één keer `CEL PRODUCTIE` als de verklaring op het scherm klopt. `CEL VRIJ` kiest alleen onderhoud. De HMI controleert de actieve FR5-verbinding en vergelijkt de bestanden. De operator bevestigt de actieve tabel, het toezicht en de controllerconfiguratie. Het opvragen van een bestand bewijst op zichzelf niet dat deze tabel actief is.
 
-| Gegeven | Verwachting van de meegeleverde Lua |
+| Onderdeel | Configuratie voor de lokale productieorder |
 |---|---|
-| Programma en punten | FR 3.9.5, `R37_AUTO.lua`, actieve `point_table_R37_ALL_VM.db`, R37P001 t/m R37P110, gereedschap en werkstuk 0 |
-| Koppeling | Socket 0 van de FR5 naar de mini-pc op poort 18737, Modbus unit 1, HR103 als AI3, Modbus_0 naar M31. De HMI gebruikt het bestaande netwerkprofiel. Geen andere schrijver voor deze opdrachten. |
-| AO | Retour van `ModbusSlaveWriteAO`, een van `one`, `true` of `void` |
-| DO | Retour van `ModbusSlaveWriteDO`, een van `one`, `true` of `void` |
-| M | Retour van `ModbusMasterWriteDO`, een van `true` of `void` |
+| Profieldetails | Wieland N9 `74600EEB`, FR 3.9.5, `R37_AUTO.lua`, actieve `point_table_R37_ALL_VM.db`, R37P001 t/m R37P110, gereedschap en werkstuk 0 |
+| Koppeling | Socket 0 van de FR5 naar de mini-pc op poort 18737, Modbus unit 1, HR103 als AI3 en Modbus_0 naar M31. De HMI gebruikt het bestaande netwerkprofiel en is de enige opdrachtgever. |
+| Retouren | De Lua herkent bij de eerste normale schrijfactie per groep het antwoord en controleert de teruggelezen waarde. Bij AO en DO wordt true, 1 of geen retourwaarde ondersteund. Bij M wordt true of geen retourwaarde ondersteund. Eén expliciete nil, een afwijkende teruglezing of een gewijzigd retourtype wordt geweigerd. Er zijn geen aparte proefschrijfacties. |
 
-`one` betekent precies één getal 1. `true` betekent precies één booleaanse waarde true. `void` betekent nul retourwaarden. Eén expliciete nil is iets anders. De drie waarden horen bij de Lua-functies op de geïnstalleerde controller. Ze zijn in de beschikbare export onbekend. Gebruik bestaande meetgegevens of de bevestigde configuratie van deze controller. Als M een getal teruggeeft, ondersteunt de huidige Lua dat profiel niet. De testwaarden zijn geen invuladvies.
+Na de lokale aanmelding gebruik je de bestaande bedienpagina. Houd het toezichtvenster open. De nieuwe paneelacties zijn alleen beschikbaar via de lokale productiebron. Een afzonderlijke stationsdienst verzorgt zijn eigen overdracht.
 
-1. Begin in dezelfde lokale onderhoudssessie na bevestigde **Wieland Start**. De HMI controleert onder meer P001 in stilstand met gestopt programma, N9, de vrije procesuitgangen, de eindstanden, DI13 en voorraad. Er vindt geen automatisch aanrijden van P001 plaats.
-2. De invoervorm in het toezichtvenster is `PRODUCTIE n AO DO M`. Vervang n door het aantal en de drie letters door de vastgestelde retourtypen. Deze keuze geeft de handbediening over. Na de bestandscontrole meldt de HMI dat ze op de FR5 wacht. Een onderbroken overdracht geeft geen automatische herstart.
-3. Het openen van de verbinding vanuit de geladen Lua blijft een handmatige programmastart op de FR5 volgens de lokale inbedrijfstellingsprocedure. De HMI geeft geen opdracht voor moduswisseling, inschakeling van de aandrijvingen of ProgramRun. De serienummers van de frames, actuele stilstand in AUTO op P001 en de terugmeldingen worden afzonderlijk gecontroleerd.
-4. Controleer het aantal in de HMI. Stel het in als het afwijkt. Een al kloppend aantal met verse bevestiging hoeft niet opnieuw geschreven te worden. De HMI vergelijkt HR100 met IR103 en volgt HR101 en IR105. Bij een ander aantal blijft de startkeuze uit.
-5. Met `VRIJ n` in hetzelfde venster bevestigt de operator de bewegingsvrijgave voor die specifieke order. Pas **Start productie** en de bevestiging in de HMI vragen de order aan via CO100. De [startaanvraag](HMI/hmi/r37-start-edge.mjs) controleert hoog en laag op dezelfde Modbus-verbinding. Alleen nieuwe terugmeldingen van de FR5 bevestigen de lopende cyclus. Bij ontbrekende bevestiging volgt geen herhaling. Controleer dan de fysieke toestand en de werkelijke CO100-stand.
-6. De HMI toont de resterende Q4-tijd. De teller begint bij de klokstart en loopt ook tijdens het wachten op een order. Het toegestane aantalsbereik zegt niets over het aantal producten dat binnen die tijd past. De software voorspelt de cyclusduur niet. **Stop na cyclus** is een aparte procesopdracht. Na afsluiting vervalt deze eenmalige sessie. Er is geen automatische vervolgbatch of terugschakeling naar onderhoud. Sluiten van het venster of verlopen van de klok is geen machine-stop.
+1. Begin in dezelfde lokale onderhoudssessie na bevestigde **Wieland Start**. De HMI controleert onder meer stilstand op P001 in handmodus met gestopt programma, N9, de vrije procesuitgangen, de eindstanden, DI13 en voorraad. De robot rijdt niet automatisch naar P001.
+2. Kies 1 tot 250 stuks en bevestig **Order voorbereiden**. De HMI controleert de bestanden en draagt de handbediening over aan productie. Het aantal hoort nu bij die order.
+3. De FR5-modus en de aandrijvingen blijven lokale controllerkeuzes. Bij **Lua starten** controleert de HMI opnieuw de bestanden, de geladen programmanaam, twee actuele FR5-statusframes, AUTO, aandrijving en stilstand op P001. De bevestiging vraagt één echte `ProgramRun` aan. De verbinding moet binnen 180 seconden na het openen van de luisterpoort tot stand komen. De lopende order heeft deze tijdgrens niet.
+4. Controleer het aantal in de HMI. Kies **Instellen** als het afwijkt. De HMI vergelijkt HR100 met IR103 en volgt HR101 en IR105. Een bevestigd aantal hoeft niet opnieuw geschreven te worden.
+5. Bevestig **Order vrijgeven** voor deze order. **Start productie** en de bijbehorende bevestiging vragen de order via CO100 aan. De HMI controleert hoog en laag op dezelfde Modbus-verbinding en wacht op nieuwe terugmeldingen van de cyclus. Bij een onbevestigde opdracht volgt geen herhaling. Controleer dan de fysieke toestand en de werkelijke CO100-stand.
+6. De HMI toont de verstreken verbindingstijd. **Stop na cyclus** is een aparte procesopdracht. Deze versie ondersteunt één order per bewaakte sessie. Er is geen automatische vervolgbatch of terugschakeling naar onderhoud. Na afsluiting is voor nieuwe bediening een nieuwe lokale sessie nodig. Het sluiten van het venster is geen stopopdracht.
+
+Als een actie ontbreekt, toont `python3 -I minipc.py status` onder meer de aangeboden stap, aantal, echo, tellers en melding. Deel bij een afwijking de uitkomst van dat moment. De [controlepunten per functie](BLOKKADES.md) beschrijven de bijbehorende code.
 
 De lokale koppeling gebruikt de bestaande referentie voor P001, een tolerantie van 0,02 graden, opeenvolgende statusframes met tellerstap 1, een maximale frameleeftijd van 200 ms en een segmenttijd van 3000 ms. De bewegingsaanroep verwacht één numerieke retourwaarde. Dit zijn instellingen uit het stationsmodel. Bevestig de geschiktheid voor de fysieke controller en het traject. De toepassingssoftware en deze tijden vervullen geen veiligheidsfunctie.
 
@@ -108,13 +112,14 @@ De vorige route met fysiek afgesloten lucht en een nieuwe lokale bevestiging bli
 
 ## Herstel
 
-Zet de cel buiten bedrijf, sluit het toezichtvenster en stop de dienst. Gebruik de bij het installeren getoonde opdracht met de werkelijke back-upnaam. De vorige applicatiemap komt terug. Ook de vervangen versie blijft bewaard. Start daarna de dienst zelf en controleer de status. De afzonderlijke lokale identiteit blijft bewaard voor een volgende update.
+Zet de cel buiten bedrijf, sluit het toezichtvenster en stop de dienst. Gebruik de bij het installeren getoonde opdracht met de werkelijke back-upnaam. De vorige applicatiemap komt terug. Herstel ook de bijbehorende eerder geëxporteerde Lua op de controller en controleer de programmanaam en de actieve tabel. De HMI-back-up bevat geen back-up van de controller. Ook de vervangen versie blijft bewaard. Start daarna de dienst zelf en controleer de status. De afzonderlijke lokale identiteit blijft bewaard voor een volgende update.
 
 ## Offline controles
 
 ```bash
 python3 -IB controles/test_install.py
 texlua controles/lua-proces.lua
+texlua controles/klok.lua
 bash check.sh --test-concurrency=1 controles/*.test.mjs controles/laat-bericht.mjs controles/order-keten.mjs
 ```
 
