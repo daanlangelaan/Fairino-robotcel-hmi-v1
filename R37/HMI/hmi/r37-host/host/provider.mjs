@@ -12,7 +12,8 @@ function must(x,why){if(!x)throw Error(why);}
 must(m.program===program&&hash===m.bundleSha,"Bundel of manifest onjuist");
 const valid=(t,at,limit=ttl)=>Number.isFinite(at)&&at>=0&&t>=at&&t-at<limit;
 const name=x=>typeof x==="string"&&x.length>0&&x.length<=128&&x.trim()===x;
-const active=new WeakSet();
+import {claimResource} from "../../r37-continuation.mjs";
+const active=new WeakMap();
 const abi=["motionApi","frameStep","AO","DO","M","motionResult","segmentTimeoutMs","maxFrameAgeMs","toleranceDeg"];
 const shapes={open:[],current:[],permit:[],point:["name"],frame:["segment","origin"],
   receipt:["slot","target","done","beat"],close:[]};
@@ -23,8 +24,8 @@ export function bindProvider(lease){
   const {session,revision,signal,socket,stream,read:sample}=lease??{};
   must(name(session)&&Number.isSafeInteger(revision)&&revision>=0&&signal instanceof AbortSignal&&
     !signal.aborted&&socket&&typeof socket==="object"&&stream&&typeof stream==="object"&&
-    socket!==stream&&typeof sample==="function"&&!active.has(socket),"Afzonderlijke sessie ontbreekt");
-  active.add(socket);
+    socket!==stream&&typeof sample==="function","Afzonderlijke sessie ontbreekt");
+  must(claimResource(active,socket,signal),"Afzonderlijke sessie ontbreekt");
   const receipts=new Receipts();
   let received,completion;
   let lastProof,profile,order,authorized=false,closed=false,opened=false,serial=0;

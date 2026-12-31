@@ -46,8 +46,8 @@ export function model(){
     const words=xs=>Buffer.from([code,xs.length*2,...xs.flatMap(v=>[v>>8,v&255])]);
     if(code===1)return Buffer.from([1,1,+!!s.high]);
     if(code===3)return words([s.target,s.heartbeat??22]);
-    if(code===2)return Buffer.from([2,2,0,1]);
-    if(code===4)return words([30,0,0,s.target,0,s.lua??37]);
+    if(code===2)return Buffer.from([2,2,s.complete?128:s.running?2:0,1]);
+    if(code===4)return words([s.complete?850:s.running?40:30,0,s.complete?s.target:0,s.target,s.complete?s.target:0,s.lua??37]);
     assert.equal(code,5);
     assert.ok([0,65280].includes(value));
     s.writes.push(value);
@@ -63,7 +63,7 @@ export function model(){
     stopped:true,queue:0,fault:false,accepted:true,si0:0,si1:0,mode:s.mode??0,drives:1,
     tool:0,work:0,joints:[0,-90,105,0,15,-15]}});
   const mb=()=>({target:s.target,echo:s.target,comms:true,count:0,done:0,running:false,fault:false,
-    softwareStop:false,otherRequest:false,requested:false,glue:false,complete:false,state:30});
+    softwareStop:false,otherRequest:false,requested:false,glue:false,complete:false,state:30,...(s.complete?{complete:true,state:850,count:s.target,done:s.target}:{}),...s.override});
   return Object.assign(s,{clock:0,ticksDuringStart:0,socket,client,rpc,download,
     send:(step,target=1)=>s.panel.submit({step,target,ticket:s.panel.view().ticket,confirmed:true},()=>true),
     runtime:()=>({client,rpc,host:s.bridge?s.bridge.view():host()}),

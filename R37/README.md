@@ -1,12 +1,12 @@
 # FAIRINO FR5 · R37 / Wieland N9 · mini-pc
 
-**3.7.2-productie.1** bevat de bestaande productie-HMI en een **nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua)**. Werk beide bij als één versie. Deze kandidaat is in simulatie beproefd. De mini-pc en de FR5 zijn niet gewijzigd.
+**3.7.2-productie.2** bevat de bestaande productie-HMI en een **nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua)**. De Lua is identiek aan die in 3.7.2-productie.1. Vanaf die versie hoef je alleen de HMI bij te werken als de controllerbestanden overeenkomen. Vanaf een oudere versie horen HMI en Lua bij elkaar. Deze kandidaat is in simulatie beproefd. De mini-pc en de FR5 zijn niet gewijzigd.
 
 **[Bediening, installatie en herstel](MINIPC.md)** · [Testverslag](SIMULATIE.md) · [Overdracht aan de FR5](HMI/hmi/r37-local-production.mjs)
 
 Kies bij lokaal toezicht eenmalig `CEL PRODUCTIE`. Na onderhoud kies je op het paneel het aantal en **Order voorbereiden**. **Lua starten** vraagt het geladen programma aan op de controller. Modus en aandrijvingen blijven de verantwoordelijkheid van de lokale bediener. Na aantalbevestiging volgen **Order vrijgeven** en **Start productie**. De Lua herkent de ondersteunde Modbus-retourtypen bij normale opdrachten.
 
-De Q4-klok blijft tijdens de order doorlopen. De verbindingstermijn bij opstarten en de controles op communicatieverlies blijven gelden. Eén bewaakte sessie ondersteunt één order van 1 tot 250 stuks. Een nieuwe order vergt een nieuwe sessie.
+De Q4-klok blijft tijdens de order doorlopen. De verbindingstermijn bij opstarten en de controles op communicatieverlies blijven gelden. Na een normaal afgeronde order van 1 tot 250 stuks kies je op het paneel **Volgende order**. Bij doorlopend lokaal toezicht blijft dezelfde aanmelding geldig. Elke order krijgt een eigen startkeuze. Na een onderbreking of cyclusstop geldt de normale afronding niet.
 
 Bij normale toegang na Wieland Stop blijven DO16 en de toevoer vóór V1 aan. De HMI vraagt toegang via DO11. Wieland beslist over KU. De afzonderlijke stationsbron is nodig voor de andere deurroute met uitgeschakelde voeding of bij keuze voor externe stationsbediening.
 

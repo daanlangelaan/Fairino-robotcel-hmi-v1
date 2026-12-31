@@ -169,7 +169,7 @@ def status():
     if expected:print('HMI-referentie ·',expected['name'],expected['sha'])
     print('Stationsbron',op.get('stationInput','geen meting'))
     panel=s.get('handoff') or {}
-    stage={'prepare':'Order voorbereiden','run':'Lua starten','permit':'Order vrijgeven'}.get(panel.get('step'))
+    stage={'next':'Volgende order','prepare':'Order voorbereiden','run':'Lua starten','permit':'Order vrijgeven'}.get(panel.get('step'))
     product=s.get('product') or {}
     if panel or s.get('operations'):
         print('Productie ·',stage or panel.get('issue') or ('Start productie' if (s.get('operations') or {}).get('ticket') else 'geen nieuwe keuze'))

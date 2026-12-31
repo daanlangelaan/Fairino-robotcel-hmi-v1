@@ -71,7 +71,7 @@ export async function startR37Host({client,owner,checkScope}={}){
     stream?.destroy();
     // Never close the HMI's shared Modbus socket here. The owner withdraws
     // all claims, including its HR100/101 writer, in the same local session.
-    try{revoke.call(owner,fault??"R37-verbinding gesloten");}
+    try{revoke.call(owner,fault??"R37-verbinding gesloten",fault?undefined:link?.completion);}
     catch{fault="Intrekking bij sessie-eigenaar mislukt";}
     resolveEnd(Object.freeze({phase:fault?"refused":"closed",reason:fault,frames,images,
       ...(fault || !stopped ? {} : {stopped}),

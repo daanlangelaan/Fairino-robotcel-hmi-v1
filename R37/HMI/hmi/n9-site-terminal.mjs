@@ -85,7 +85,7 @@ export async function attendedTerminal({expected,gid,validate,page,finish,closed
     finally {busy=false;}
   }
   let production=false;
-  const help=()=>production?"Productiebediening op de HMI beschikbaar na Wieland Start.\n":"";
+  const help=()=>production?"Productiebediening op de HMI na Wieland Start. Houd dit venster open voor volgende orders.\n":"";
   async function ask(s,di12){
     try{
       await validate(s);

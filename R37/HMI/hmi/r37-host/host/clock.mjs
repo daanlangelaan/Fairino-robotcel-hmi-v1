@@ -6,7 +6,8 @@ import {createHash} from "node:crypto";
 const m=JSON.parse(readFileSync(new URL("../dist/manifest.json",import.meta.url)));
 const local=createHash("sha256").update(readFileSync(new URL("../dist/R37_AUTO.lua",import.meta.url))).digest("hex");
 import {tickAt,checkProof,expiry,registerWord} from "./q4.mjs";
-const users=new WeakSet();
+import {claimResource} from "../../r37-continuation.mjs";
+const users=new WeakMap();
 const check=v=>{if(!v)throw Error("HR103 niet bevestigd");};
 const read=async req=>{
   const r=await req(Buffer.from([3,0,103,0,1]));
@@ -17,12 +18,12 @@ export function clockSource(client,lease,alias,epoch,validate){
   check(typeof validate==="function");
   tickAt(epoch,performance.now());
   const {socket,session,revision,signal,read:owner}=lease;
-  check(client&&client.socket===socket&&client.unitId===1&&socket&&!users.has(socket)&&
+  check(client&&client.socket===socket&&client.unitId===1&&socket&&
     typeof session==="string"&&session.length&&Number.isSafeInteger(revision)&&revision>=0&&
     local===m.bundleSha&&m.program==="R37_AUTO.lua"&&alias===m.clockAlias&&
     typeof client.runExclusive==="function"&&typeof owner==="function"&&
     signal instanceof AbortSignal&&!signal.aborted&&typeof alias==="string"&&/^[A-Za-z_][A-Za-z_0-9]*$/.test(alias));
-  users.add(socket);
+  check(claimResource(users,socket,signal));
   const confirmed=new Map();
   let closed=false,busy=false,last,pending;
   function settle(){

@@ -1,6 +1,6 @@
 # R37 op de mini-pc en de FR5
 
-**3.7.2-productie.1 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
+**3.7.2-productie.2 vereist zowel de nieuwe HMI als de nieuwe [R37_AUTO.lua](HMI/hmi/r37-host/dist/R37_AUTO.lua).** Kom je van 3.7.2-productie.1 en staat de bijbehorende Lua al op de FR5, dan volstaat na controle van de bestanden de HMI-update. De oude Lua uit de export van 31 december hoort bij [3.7.1-minipc.4](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/tree/cc61777e33df20f6c3d7c38efd13e306254cde9f/R37). De bestandsnaam is gelijk gebleven. De HMI controleert de inhoud. Gebruik alleen de bestanden uit deze R37-map.
 
 Deze combinatie is in simulatie getest. Er is niets op de cel geïnstalleerd. De installer wisselt alleen de HMI. Hij uploadt geen Lua, verandert de bestaande puntentabel niet en wijzigt geen Wieland-programma.
 
@@ -53,7 +53,7 @@ sudo systemctl stop fairino-hmi.service
 sudo python3 -I minipc.py install
 ```
 
-Bewaar de afgedrukte herstelopdracht. Plaats tijdens dezelfde onderhoudsperiode via de lokale Fairino-programmabeheerder de exacte [R37_AUTO.lua uit dist](HMI/hmi/r37-host/dist/R37_AUTO.lua) op de FR5. Selecteer de Lua als gestopt programma. Houd de programmanaam gelijk. Kopieer het ruwe bestand zonder tekstconversie. Behoud de gecontroleerde actieve tabel. Lees beide bestanden terug en gebruik `compare` hierboven met die nieuwe export. Onderzoek een tabelverschil voordat je een bestand vervangt. De code controleert ook bij iedere voorbereiding en programmastart de bestanden op de FR5.
+Bewaar de afgedrukte herstelopdracht. Alleen als de Lua nog moet worden bijgewerkt, plaats je tijdens dezelfde onderhoudsperiode via de lokale Fairino-programmabeheerder de exacte [R37_AUTO.lua uit dist](HMI/hmi/r37-host/dist/R37_AUTO.lua) op de FR5. Selecteer de Lua als gestopt programma. Houd de programmanaam gelijk. Kopieer het ruwe bestand zonder tekstconversie. Behoud de gecontroleerde actieve tabel. Lees beide bestanden terug en gebruik `compare` hierboven met die nieuwe export. Onderzoek een tabelverschil voordat je een bestand vervangt. De code controleert ook bij iedere voorbereiding en programmastart de bestanden op de FR5.
 
 Na de wissel van beide onderdelen kun je de dienst starten en de status bekijken.
 
@@ -62,7 +62,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.1, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.2-productie.2, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -76,7 +76,7 @@ sudo /usr/bin/dash /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
 
 Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die uitsluitend als de beschreven toestand ter plaatse klopt. DI12 zit vóór V1. Een gemeten hoge SI/ACT bij het starten van de HMI geeft geen bestaande ventielsessie terug. De onderhoudsbediening hoort bij de in dezelfde sessie bevestigde Wieland Start. Het sluiten van het venster is geen stopopdracht.
 
-### Eén lokale productieorder
+### Productie onder lokaal toezicht
 
 Deze route gebruikt het bestaande lokale toezichtvenster. Bij de aanmelding met aangesloten toevoer kies je één keer `CEL PRODUCTIE` als de verklaring op het scherm klopt. `CEL VRIJ` kiest alleen onderhoud. De HMI controleert de actieve FR5-verbinding en vergelijkt de bestanden. De operator bevestigt de actieve tabel, het toezicht en de controllerconfiguratie. Het opvragen van een bestand bewijst op zichzelf niet dat deze tabel actief is.
 
@@ -93,7 +93,22 @@ Na de lokale aanmelding gebruik je de bestaande bedienpagina. Houd het toezichtv
 3. De FR5-modus en de aandrijvingen blijven lokale controllerkeuzes. Bij **Lua starten** controleert de HMI opnieuw de bestanden, de geladen programmanaam, twee actuele FR5-statusframes, AUTO, aandrijving en stilstand op P001. De bevestiging vraagt één echte `ProgramRun` aan. De verbinding moet binnen 180 seconden na het openen van de luisterpoort tot stand komen. De lopende order heeft deze tijdgrens niet.
 4. Controleer het aantal in de HMI. Kies **Instellen** als het afwijkt. De HMI vergelijkt HR100 met IR103 en volgt HR101 en IR105. Een bevestigd aantal hoeft niet opnieuw geschreven te worden.
 5. Bevestig **Order vrijgeven** voor deze order. **Start productie** en de bijbehorende bevestiging vragen de order via CO100 aan. De HMI controleert hoog en laag op dezelfde Modbus-verbinding en wacht op nieuwe terugmeldingen van de cyclus. Bij een onbevestigde opdracht volgt geen herhaling. Controleer dan de fysieke toestand en de werkelijke CO100-stand.
-6. De HMI toont de verstreken verbindingstijd. **Stop na cyclus** is een aparte procesopdracht. Deze versie ondersteunt één order per bewaakte sessie. Er is geen automatische vervolgbatch of terugschakeling naar onderhoud. Na afsluiting is voor nieuwe bediening een nieuwe lokale sessie nodig. Het sluiten van het venster is geen stopopdracht.
+6. De HMI toont de verstreken verbindingstijd. **Stop na cyclus** is een aparte procesopdracht. Het sluiten van het venster is geen stopopdracht.
+
+### Volgende order met dezelfde aanmelding
+
+Laat het toezichtvenster open. De Lua sluit per order af. Na een normaal einde wacht de HMI op de ontvangst van de eindtelling en op de gestopte programmastatus van de FR5. Het lokale toezicht blijft actief. Je hoeft geen terminalopdracht in te voeren of opnieuw Wieland Start te kiezen.
+
+1. Kies het aantal voor de volgende order. Dat mag hetzelfde aantal zijn. Kies **Volgende order**. De HMI controleert opnieuw de bestanden, de terugmeldingen en de voorraad.
+2. Kies **Lua starten** op de HMI. De HMI controleert opnieuw AUTO, aandrijving en stilstand op P001. Als de FR5 deze instellingen heeft behouden, hoeft de operator ze niet opnieuw te kiezen.
+3. Controleer het aantal, gebruik zo nodig **Instellen** en kies **Order vrijgeven** en **Start productie**. De oude startbevestiging is verbruikt.
+
+De HMI bewaart alleen de aanmelding bij dezelfde operator, dezelfde lokale verbindingen, ongewijzigd N9-toezicht en een volledig bevestigde order. Het normale vervolg geldt niet na **Stop na cyclus**, een storing, een afgebroken order of verlies van toezicht. Een herstart van de HMI herstelt geen vorige aanmelding.
+
+**Wat de termen betekenen**
+De lokale aanmelding is de bevestiging in het toezichtvenster op de mini-pc. AUTO is de automatische bedrijfsmodus op de FR5. De aandrijvingen zijn de servo's van de robot. De HMI leest hun status en vraagt de start van de geladen Lua aan. Deze route wisselt geen robotmodus en schakelt de servo's niet in. De losse keuze **Start productie** vraagt de order aan.
+
+Voor de fysieke ingebruikname staan de daadwerkelijke terugmeldingen op jouw installatie nog open. Bij de overgang naar de volgende order gaat het vooral om het terugkomen van de gestopte programmastatus, het behouden van de eindtelling en het opnieuw starten van dezelfde geladen Lua vanaf het paneel.
 
 Als een actie ontbreekt, toont `python3 -I minipc.py status` onder meer de aangeboden stap, aantal, echo, tellers en melding. Deel bij een afwijking de uitkomst van dat moment. De [controlepunten per functie](BLOKKADES.md) beschrijven de bijbehorende code.
 

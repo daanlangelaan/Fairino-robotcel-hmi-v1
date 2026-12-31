@@ -1,4 +1,4 @@
-// One order in the existing application. The installed maintenance console
+// One independently confirmed start per order. The installed maintenance console
 // cannot create a motion permit. Never send a coil from the browser.
 import {readFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
@@ -121,6 +121,7 @@ function qualify(s,lease,idle) {
 
 // Dispatch is a request to the sole owner. Never pulse, reset or retry
 // on a timeout. Only a later independent register poll confirms running.
+import {recordCompletion,follows} from "./r37-continuation.mjs";
 export function productionRequest(source) {
   let offer,attempt;
   function view(s,idle){
@@ -227,12 +228,18 @@ export function productionRequest(source) {
       a.failed=true;return;
     }
     a.final=true;
+    recordCompletion(signal,proof);
+  }
+  function takeNext(signal){
+    check(attempt?.final && !attempt.failed && !attempt.stopping &&
+      source()?.signal===signal && follows(signal,attempt.owner.signal),"Vorige order niet bevestigd.");
+    attempt=offer=undefined;
   }
   function retiring(signal){
     if(attempt && attempt.owner.signal===signal && attempt.stopMessage && !attempt.ended && !attempt.failed)
       attempt.retiring=true;
   }
-  return Object.freeze({view,finish,retiring,get spent(){return !!attempt;},
+  return Object.freeze({view,finish,retiring,takeNext,get completed(){return attempt?.final===true;},get spent(){return !!attempt;},
     async submit(body,s,idle,attached){
       const result=view(s,idle());
       check(!attempt && offer && body && Object.keys(body).length===3 && body.confirmed===true &&

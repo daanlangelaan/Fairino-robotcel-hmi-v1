@@ -477,6 +477,13 @@ async function attachAuthorizedR37Host(owner) {
     return true;
   }
   checkScope();
+  if(r37Host && !r37Opening && !registerOwner && r37Host.view().phase==="closed" &&
+      scopedOwner.orderPanel && production.completed){
+    production.takeNext(owner.signal);
+    orderChannel?.cancel?.();
+    orderChannel=r36Selection=registerPath=r37Host=undefined;
+    r36Receipt.observe(performance.now(),null);
+  }
   requireCondition(!r37Opening && !r37Host && !orderChannel,"R37-sessie bestaat al");
   r37Opening=true;
   originReader?.close();
@@ -1170,7 +1177,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.2-productie.1",
+    hmiRelease:"3.7.2-productie.2",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
@@ -1301,14 +1308,15 @@ async function createSnapshot() {
   if (n9Changes || simulator?.n9) sample.n9 = n9Operations(sample,n9Changes,Date.now(),robotSample?.displayStarted);
   if(automaticField && localCabinet && field?.n9Operator) {
     sample.operations=production.view(sample,n9Idle());
-    if(n9Owner?.orderPanel && !production.spent && op?.phase==="released" && !op.busy &&
+    if(n9Owner?.orderPanel && (!production.spent || production.completed) && op?.phase==="released" && !op.busy &&
         n9Idle() && !robotStartupAction && !queryPaused && !n9End && !field.valves?.busy){
       const stage=n9Owner.orderPanel.view();
       sample.handoff=stage;
       if(stage.issue && !sample.operations.ticket)sample.operations.message=stage.issue;
+      if(stage.step==="next")sample.operations.message="Order gereed. Kies het nieuwe aantal en Volgende order.";
     }
     if(production.spent)sample.product.selectable=false;
-    // A verified, one-use production lease closes its cabinet authority.
+    // Show closure only for a terminal session. A normal local order returns to bound.
     // Explain the receipt without changing any authority or assuming a stop.
     if(sample.operations.historical===true && sample.controller.r37Session?.phase==="closed" &&
        sample.controller.r37Host?.phase==="closed" && !serviceContext?.interrupted &&
@@ -1410,7 +1418,7 @@ async function handleApi(req, res, url) {
     const body=await readJson(req);
     const attached=()=>{
       if(req.aborted || res.destroyed || req.socket.destroyed || shuttingDown || n9Owner.signal.aborted ||
-        field.valves?.busy || n9End || robotStartupAction || queryPaused || production.spent || !n9Idle())return false;
+        field.valves?.busy || n9End || robotStartupAction || queryPaused || (production.spent && !(production.completed && body?.step==="next")) || !n9Idle())return false;
       const status=field.status(),op=n9ProgramState(status);
       return op.phase==="released" && !op.busy && !op.interrupted && !op.supplyLost && !op.pressureIssue &&
         !status.powerUncertain && !status.resetFault && !status.busy && (body.step==="prepare"

@@ -139,7 +139,8 @@ class Exchange {
 export class R36OrderTrial extends Exchange {
   constructor(options){super(options);}
 }
-const writers=new WeakSet();
+import {claimResource} from "./r37-continuation.mjs";
+const writers=new WeakMap();
 // lease.read must originate at a trusted, current local owner, not a browser,
 // a request flag or a Modbus bit. The installed diagnostic service has none.
 export function r37Writer(client,lease,clock=()=>performance.now()){
@@ -151,11 +152,11 @@ export function r37Writer(client,lease,clock=()=>performance.now()){
     const [beat]=await readRegisters(request,3,101,1);
     return [undefined,beat,undefined];
   };
-  check(client?.unitId===1 && typeof client.runExclusive==="function" && !writers.has(client) &&
+  check(client?.unitId===1 && typeof client.runExclusive==="function" &&
     signal instanceof AbortSignal && !signal.aborted && typeof lease.read==="function" &&
     (program===r37AllProgram || first || auto) && typeof session==="string" && session.trim() &&
     Number.isSafeInteger(revision) && revision>=0,"Onafhankelijke R37-schrijfsessie ontbreekt");
-  writers.add(client);
+  check(claimResource(writers,client,signal),"Onafhankelijke R37-schrijfsessie ontbreekt");
   let socket,lastAt,lastBeat,proofAt,quantity,recipe,stopped=false,pending=false;
   function cancel(){stopped=true;}
   signal.addEventListener("abort",cancel,{once:true});

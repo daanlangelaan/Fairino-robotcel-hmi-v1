@@ -5,6 +5,7 @@ import {maxAge,requireCondition as check} from "./m31-reader.mjs";
 import {cabinetJournal} from "./n9-cabinet-journal.mjs";
 
 export const doorAction=a=>a==="access" || a==="lock";
+import {follows} from "./r37-continuation.mjs";
 const opened=new WeakSet();
 const bitCounter=n=>Number.isSafeInteger(n)&&n>=0&&n<=65535;
 const rev=n=>Number.isSafeInteger(n)&&n>=0;
@@ -92,7 +93,8 @@ export function stationLink(options,power,occupied){
     bindProgramRequest(handler){
       check(!binding && register===source.bindProgramRequest && !signal.aborted,"Geen registratie beschikbaar");
       const off=register.call(source,async owner=>{
-        check(!signal.aborted && !loss.aborted && !lease && !access && !command &&
+        const again=source.local===true && follows(owner?.signal,lease?.signal);
+        check(!signal.aborted && !loss.aborted && (!lease || again) && !access && !command &&
           owner?.session===session && owner.fixture===false && !owner.simulated &&
           owner.signal instanceof AbortSignal && !owner.signal.aborted && typeof owner.requestStart==="function",
           "Geen exclusieve productiesessie");
@@ -110,7 +112,8 @@ export function stationLink(options,power,occupied){
             p.exclusive===true && p.fr5Isolated===false && p.motionBlocked===false &&
             p.airIsolated===false && p.fr5Stopped===true && p.cycleRunning===false &&
             p.sourceRevision===r && proof?.programState===1 && proof.motionPermit===false &&
-            options.takeProduction(p,proof),"Geen afzonderlijke overdracht uit onderhoud");
+            (again ? !lease.signal.aborted && lease.revision===r && proof.startCommitted===false :
+              options.takeProduction(p,proof)),"Geen afzonderlijke overdracht uit onderhoud");
         }
         check(valid() && !occupied(),"Andere bediening is actief");
         lease=Object.freeze({session,signal:claim,revision:r,fixture:false,

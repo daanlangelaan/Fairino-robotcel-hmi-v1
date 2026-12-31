@@ -1,6 +1,6 @@
 {
   "name": "fairino-robotcel-hmi",
-  "version": "3.7.2-productie.1",
+  "version": "3.7.2-productie.2",
   "private": true,
   "description": "Fairino FR5 robotcel HMI bridge and browser interface.",
   "type": "module",

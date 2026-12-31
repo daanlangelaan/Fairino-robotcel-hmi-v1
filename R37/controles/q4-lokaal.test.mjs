@@ -146,3 +146,149 @@ for(const early of [true,false])test("Lokale Q4-host met HR100, HR101 en HR103 �
   assert.equal((await h.finished).phase,"refused");
   assert.ok(lease.signal.aborted);
 });
+import {productionRequest} from "../HMI/hmi/r37-production.mjs";
+
+// Exercise the real Modbus scheduler, session, clock and completion. Only
+// controller I/O, physical cabinet and the wire peer are simulated.
+test("Eén lokaal toezicht · vier afzonderlijke orders (1, 2, 2, 1), daarna verlies van lokaal toezicht",
+  {timeout:14000},async t=>{
+  const s=model(),b=await bench(t,false,s),scope=b.owner.programSource;
+  const op=()=>({...b.op.status(),programControl:b.owner.programControl(b.op.status())});
+  const orders=productionRequest(()=>b.owner.productionLease);
+  const session=createR37ProgramSession({scope,operation:op,attach:async owner=>{
+    if(s.bridge){
+      assert.equal(s.bridge.view().phase,"closed");
+      orders.takeNext(owner.signal);
+    }
+    const h=s.bridge=await startR37Host({client:s.client,owner,checkScope:()=>op().programControl});
+    h.finished.then(result=>orders.finish(result,owner.signal));
+    return h;
+  }});
+  assert.ok(session.bind());
+  await b.choose("newStart");
+  await b.poll();
+  const ids=new Set(),yes=()=>true;
+  let previous,lastStart;
+  s.lua=10;s.target=8;
+  for(const qty of [1,2,2,1]){
+    const {srv,peer,frame}=stream(t);
+    const step=previous?"next":"prepare";
+    const offer=s.panel.view();
+    assert.equal(offer.step,step,offer.issue);
+    await s.send(step,qty);
+    const lease=b.owner.productionLease,h=s.bridge;
+    t.after(()=>h.cancel());
+    if(previous){
+      assert.ok(previous.signal.aborted);
+      assert.throws(()=>previous.read());
+      await assert.rejects(s.panel.submit({...offer,target:qty,confirmed:true},yes));
+      assert.equal(previous.session,lease.session);
+      assert.notEqual(previous.signal,lease.signal);
+    }
+    const {orderId,session:owner,revision}=lease.read();
+    assert.ok(!ids.has(orderId));
+    ids.add(orderId);
+    assert.equal(lease.read().motionPermit,false);
+    assert.equal(lease.read().startCommitted,false);
+    assert.equal(s.sends,ids.size-1);
+    await s.send("run",qty);
+    assert.equal(s.calls.filter(v=>v[0]==="ProgramRun").length,ids.size);
+    s.programState=2;
+    srv.emit("connection",peer);
+    await h.connected;
+    let path,selection;
+    async function poll(){
+      const {cell}=await b.poll(),at=performance.now(),round=h.beginPoll(at);
+      assert.ok(round,h.view().reason);
+      ++s.lua;
+      const raw=await s.client.runExclusive(req=>round.read(req));
+      const d=decodeAutoRegisters(raw);
+      const feedback={...d,matches:true,programState:2,program};
+      assert.ok(round.finish({socket:s.socket,feedback,loaded:program,program:2,
+        error:{mainCode:0,subCode:0}}),h.view().reason);
+      if(!path && h.view().current){
+        path=r37RegisterPath(s.client,{...lease,program},undefined,program);
+        selection=new R36Selection(path.channel,()=>h.view().current,undefined,program);
+      }
+      path?.observe(at,feedback,s.socket);
+      selection?.observe(at,feedback,s.socket);
+      await path?.channel.tick();
+      const named=(names,values)=>names.map((name,i)=>({name,value:values[i]}));
+      return {cell,mode:"modbus",connected:true,machine:{running:d.running,faultCode:0},
+        inputRegisters:named(["CELL_STATE","CELL_FAULT_CODE","CELL_CYCLE_COUNT","CELL_BATCH_TARGET_ECHO","CELL_BATCH_DONE","CELL_ROBOT_HEARTBEAT"],raw.input),
+        discreteInputs:named(["CELL_RUNNING","CELL_FAULT_ACTIVE","CELL_GLUE_ACTIVE","CELL_BATCH_COMPLETE","CELL_COMMS_OK"],
+          [d.running,d.fault,d.glue,d.complete,d.comms]),
+        coils:named(["START","RESET","STOP","AUTO_MODE","ACK","ESTOP"].map(k=>"HMI_"+k+"_REQ"),raw.coilBits),
+        holdingRegisters:named(["HMI_BATCH_TARGET","HMI_HEARTBEAT"],raw.holding),
+        product:{automatic:true,program,preparing:false,hmiFresh:true,luaFresh:true,confirmed:d.target,targetEcho:d.echo},
+        controller:{programState:2,rpcConnected:true,error:{mainCode:0,subCode:0},programMatches:true,
+          configuredProgram:program,loadedProgram:program,loadedProgramKnown:true,r37Session:session.status(),r37Host:h.view()}};
+    }
+    await poll();
+    const greeting=once(peer,"reply");
+    frame();
+    const timer=setInterval(frame,10);
+    t.after(()=>clearInterval(timer));
+    const [line]=await greeting;
+    let index=0;
+    async function query(kind,...args){
+      const response=once(peer,"reply");
+      const data=[kind,++index,index===1?"-":owner,index===1?0:revision,s.clock,...args];
+      peer.push(Buffer.from(data.join("|")+"\n"));
+      const answer=await Promise.race([response,h.finished.then(v=>[v])]);
+      assert.equal(typeof answer[0],"string",JSON.stringify(answer));
+      return answer[0].trim().split("|").at(-1);
+    }
+    await query("O","Q4",line.split("|")[1]);
+    if(previous)await assert.rejects(s.send("permit",qty));
+    s.complete=false;
+    for(let i=0;i<5;i++)await poll();
+    if(s.target!==qty){
+      assert.ok(selection.view().selectable);
+      await selection.submit({name:"HMI_BATCH_TARGET",value:qty,orderTicket:selection.view().orderTicket});
+      for(let i=0;i<5;i++)await poll();
+    }
+    await s.send("permit",qty);
+    const ready=await poll();
+    if(lastStart)await assert.rejects(orders.submit(lastStart,ready,yes,yes));
+    const start=orders.view(ready,true);
+    assert.ok(start.ticket,start.message);
+    lastStart={ticket:start.ticket,target:qty,confirmed:true};
+    await orders.submit(lastStart,ready,yes,yes);
+    assert.equal(await query("P"),"1");
+    s.running=true;
+    assert.equal(orders.view(await poll(),false).phase,"running");
+    s.running=false;s.complete=true;
+    assert.equal(await query("R",qty,qty,s.lua+1),"0");
+    assert.equal(orders.view(await poll(),false).phase,"ending");
+    assert.equal(await query("R",qty,qty,s.lua+1),"0");
+    assert.equal(orders.view(await poll(),false).phase,"complete");
+    assert.equal(s.panel.view().step,undefined);
+    assert.equal(await query("R",qty,qty,s.lua+1),"1");
+    await query("X");
+    const result=await h.finished;
+    clearInterval(timer);
+    path.channel.cancel();
+    assert.equal(result.phase,"closed",result.reason);
+    assert.ok(result.completion);
+    assert.equal(session.status().phase,"bound");
+    assert.ok(orders.completed);
+    assert.equal(s.panel.view().step,undefined);
+    s.programState=1;
+    await b.poll();
+    s.override={done:qty-1};
+    assert.equal(s.panel.view().step,undefined);
+    s.override=undefined;
+    assert.equal(s.panel.view().step,"next");
+    previous=lease;
+    assert.equal(s.sends,ids.size);
+  }
+  assert.deepEqual(s.writes,[65280,0,65280,0,65280,0,65280,0]);
+  const choice=s.panel.view();
+  s.maintenance=true;
+  await b.poll();
+  await assert.rejects(s.panel.submit({...choice,target:2,confirmed:true},yes));
+  assert.equal(s.panel.view().step,undefined);
+  assert.equal(s.sends,4);
+  assert.ok(previous.signal.aborted);
+});

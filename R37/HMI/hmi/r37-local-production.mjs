@@ -1,5 +1,6 @@
 // Attended order source for the installed MiniPC. No independent output
 // channel. Operator declarations are not measurements of safety functions.
+import {confirmed,successor} from "./r37-continuation.mjs";
 import {randomUUID} from "node:crypto";
 import {maxAge,requireCondition as check} from "./m31-reader.mjs";
 import {closedPresence,verifiedRest} from "./n9-closed-air.mjs";
@@ -14,7 +15,8 @@ const origin=q=>q?.length===6 && [0,-90,105,0,15,-15].every((v,i)=>
   Number.isFinite(q[i]) && Math.abs(q[i]-v)<=0.02);
 const fresh=(t,age=maxAge)=>Number.isFinite(t) && t>=0 && performance.now()>=t && performance.now()-t<age;
 export function localProduction(key,signal,transport,site,download,pair){
-  const life=new AbortController(),claim=new AbortController();
+  const life=new AbortController();
+  let claim=new AbortController(),completed,stoppedAfter=false;
   let ticket,runSent=false;
   let listener,order,pending=false,permit=false,committed=false,issue;
   function close(){
@@ -29,6 +31,7 @@ export function localProduction(key,signal,transport,site,download,pair){
     if(!order)return issue || (closedPresence(site.supervision.productionOperator())
       ? "Kies het aantal op het bedienpaneel en druk op Order voorbereiden."
       : "Onderhoud. Kies CEL PRODUCTIE bij de lokale aanmelding voor productiebediening.");
+    if(completed)return "Order gereed. Na programma-einde kun je op het paneel een volgende order kiezen.";
     if(!permit){
       const h=site.runtime().host;
       if(h?.phase==="listening")return runSent?"Lua aangevraagd. Wacht op de FR5.":
@@ -77,6 +80,10 @@ export function localProduction(key,signal,transport,site,download,pair){
   function sample(){
     if(!order || life.signal.aborted)return;
     const {w,r,p,at}=live();
+    if(completed){
+      if(r.programState===1)stoppedAfter=true;
+      else if(stoppedAfter){close();return;}
+    }
     return Object.freeze({...key,fixture:false,sourceRevision:key.revision,checkedAt:at,
       counter:w.eventCounter,stopImage:site.cfg.stopImage,exclusive:p.exclusive,s0Ok:w.s0Ok,
       externalStartBlocked:p.otherControlsExcluded,fr5Stopped:r.programState===1,cycleRunning:r.mb.running,
@@ -114,8 +121,34 @@ export function localProduction(key,signal,transport,site,download,pair){
       return await sendOrderEdge(order.client,order.socket,q,ready,()=>{committed=true;});
     }catch(e){close();throw e;}
   }
+  function completeOrder(proof){
+    if(!order || !committed || !permit || completed || life.signal.aborted ||
+        !confirmed(claim.signal,proof) || proof.orderId!==order.id || proof.session!==key.session ||
+        proof.revision!==key.revision || proof.target!==order.target || proof.done!==order.target)return false;
+    live();
+    completed=proof;
+    permit=false;ticket=undefined;
+    return true;
+  }
+  function between(operator){
+    const v=live(),b=v.r.mb;
+    check(completed && confirmed(claim.signal,completed) && operator===order.operator &&
+      v.device.host?.phase==="closed" && v.r.programState===1,
+      "Order gereed. Wacht tot de FR5 het programma heeft afgesloten.");
+    check(b.complete && b.state===850 && b.count===order.target && b.done===order.target &&
+      b.echo===order.target && b.target===order.target && !b.running && !b.glue &&
+      !b.requested && !b.otherRequest && stopProcessImage(v.m.doReadback)===0,
+      "Controleer de eindtelling en vrije procesuitgangen na de vorige order.");
+    const issues=productionInputs(v.m.di);
+    check(!issues.length,issues[0]);
+    return v;
+  }
   function action(p){
-    if(!closedPresence(p) || pending || !listener || signal.aborted || life.signal.aborted || committed || permit)return;
+    if(!closedPresence(p) || pending || !listener || signal.aborted || life.signal.aborted || (committed && !completed) || permit)return;
+    if(completed){
+      between(p.session);
+      return {step:"next",counter:order.counter,socket:order.socket};
+    }
     if(!order){
       const v=before(p.session);
       return {step:"prepare",counter:v.w.eventCounter,socket:v.r.socket};
@@ -129,18 +162,18 @@ export function localProduction(key,signal,transport,site,download,pair){
     try{
       const p=site.supervision.productionOperator();
       const a=action(p);
-      if(!a){ticket=undefined;return {target:order?.target};}
+      if(!a){ticket=undefined;return {target:completed?undefined:order?.target};}
       if(!ticket || !fresh(ticket.at,20000) || ticket.operator!==p.session ||
          a.step!==ticket.step || a.counter!==ticket.counter || a.socket!==ticket.socket)
         ticket={...a,id:randomUUID(),at:performance.now(),operator:p.session};
       return {step:a.step,ticket:ticket.id,target:a.target};
-    }catch(e){ticket=undefined;return {issue:e.message,target:order?.target};}
+    }catch(e){ticket=undefined;return {issue:e.message,target:completed?undefined:order?.target};}
   }
   async function submit(body,attached){
     const offered=view(),t=ticket;
     check(t && body && Object.keys(body).sort().join(",")==="confirmed,step,target,ticket" &&
       body.confirmed===true && offered.ticket===body.ticket && body.step===t.step &&
-      validTarget(body.target) && (!order || order.target===body.target) && attached(),
+      validTarget(body.target) && (!order || t.step==="next" || order.target===body.target) && attached(),
       "Orderkeuze verlopen of ander aantal");
     ticket=undefined;
     pending=true;
@@ -169,23 +202,34 @@ export function localProduction(key,signal,transport,site,download,pair){
         await startLoaded(device.rpc,claim.signal,allowed,()=>{runSent=true;},pair);
         return;
       }
-      const first=before(t.operator);
+      const again=t.step==="next",checkStart=again?between:before;
+      const first=checkStart(t.operator);
       const files=await inspectFR5(first.device.rpc,signal,download);
-      const last=before(t.operator);
+      const last=checkStart(t.operator);
       check(valid() && listener && t.counter===last.w.eventCounter && t.socket===last.r.socket &&
         first.w.eventCounter===last.w.eventCounter && first.r.socket===last.r.socket &&
         first.device.client===last.device.client && first.device.rpc===last.device.rpc,
         "FR5 of kast gewijzigd tijdens de bestandscontrole");
+      const prior=again?claim:undefined;
+      if(again){
+        claim=successor(prior.signal,completed);
+        completed=undefined;stoppedAfter=committed=runSent=permit=false;issue=undefined;
+      }
       order=Object.freeze({id:randomUUID(),operator:t.operator,counter:t.counter,
         target:body.target,files,declared:true,socket:t.socket,client:last.device.client,
         profile:{AO:"detect",DO:"detect",M:"detect",frameStep:1,motionResult:"one-number",maxFrameAgeMs:200,
           segmentTimeoutMs:3000,toleranceDeg:0.02}});
-      await listener(Object.freeze({session:key.session,revision:key.revision,fixture:false,
-        signal:claim.signal,read,requestStart,revoke:close}));
+      const own=claim;
+      try{
+        await listener(Object.freeze({session:key.session,revision:key.revision,fixture:false,
+          signal:own.signal,read:()=>{check(own===claim,"Order afgesloten");return read();},requestStart,
+          completeOrder:proof=>own===claim && completeOrder(proof),
+          revoke:()=>{if(own===claim)close();}}));
+      }finally{prior?.abort();}
       live();
     }catch(e){
       issue=e.message;
-      if(t.step==="prepare" && order || t.step==="run" && runSent)close();
+      if(t.step==="prepare" && order || t.step==="run" && runSent || t.step==="next" && !completed)close();
       throw e;
     }finally{pending=false;}
   }

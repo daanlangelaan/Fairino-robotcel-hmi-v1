@@ -74,7 +74,7 @@ let settingBatch = false;
 let startRequestPending=false;
 let productionDialog;
 const handoffBtn=document.querySelector("#handoffBtn");
-const labels={prepare:"Order voorbereiden",run:"Lua starten",permit:"Order vrijgeven"};
+const labels={next:"Volgende order",prepare:"Order voorbereiden",run:"Lua starten",permit:"Order vrijgeven"};
 function handoffChoice(){
   const v=snapshot?.handoff;
   if(!hasSnapshot || !snapshot.connected || !v?.ticket || !labels[v.step] || settingBatch ||
@@ -91,6 +91,7 @@ handoffBtn.addEventListener("click",event=>{
   dialog.className="exit-dialog";
   const note=document.createElement("p"),back=document.createElement("button"),send=document.createElement("button");
   note.textContent="Order van "+x.target+" stuks. "+({
+    next:"Een nieuwe order voorbereiden onder hetzelfde toezicht? Lua starten, vrijgeven en productie starten blijven aparte keuzes.",
     prepare:"De FR5-bestanden controleren en de handbediening aan productie overdragen? Controleer de actieve tabel en het exclusieve toezicht.",
     run:"R37_AUTO.lua op de FR5 starten? Controleer de vrije cel, AUTO en de aandrijvingen. Dit is een echte programmastart.",
     permit:"Beweging voor deze order vrijgeven? Controleer of de cel vrij is. Start productie blijft een aparte keuze."

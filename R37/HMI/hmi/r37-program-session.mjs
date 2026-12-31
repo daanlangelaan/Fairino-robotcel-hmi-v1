@@ -1,4 +1,4 @@
-// One in-process handoff. No HTTP, environment, client, timer or command path.
+// One supervised scope, one in-process handoff per verified order. No HTTP or command path.
 // The program owner supplies the same live read/revoke lease used by the
 // existing R37 bridge. The bridge validates the transport, hashes and proof.
 import {automaticProgram} from "./r36-product.mjs";
@@ -17,7 +17,7 @@ export function createR37ProgramSession({scope,operation,attach}) {
   let phase="idle",reason,unbind,lease,bridge,validate;
   const active=()=>phase==="opening" || phase==="attached";
   function end(next,why) {
-    if(!active() && phase!=="idle" && phase!=="binding" && phase!=="bound") return;
+    if(!active() && phase!=="settling" && phase!=="idle" && phase!=="binding" && phase!=="bound") return;
     phase=next; reason=why;
     signal?.removeEventListener("abort",cancel);
     lease?.signal.removeEventListener("abort",cancel);
@@ -72,13 +72,31 @@ export function createR37ProgramSession({scope,operation,attach}) {
           return p;
         },
         // The bridge calls revoke synchronously before settling finished.
-        // End ownership immediately and only classify a normal end from finished.
-        revoke(){end(bridge ? "ending" : "refused","R37-verbinding beëindigd.");}
+        // A proven completion can retain supervision, never the active start.
+        revoke(_,proof){
+          if(bridge && phase==="attached" && proof && typeof owner.completeOrder==="function"){
+            // Bridge has already shut down. Keep only the cabinet supervision
+            // until the HMI verifies the completion in the same promise turn.
+            phase="settling";return;
+          }
+          end(bridge ? "ending" : "refused","R37-verbinding beëindigd.");
+        }
       }));
       if(!active()){linked.cancel();throw Error("R37-overdracht ingetrokken.");}
       bridge=linked;
       validate();
       const finished=result=>{
+        if(phase==="settling" && result?.phase==="closed" && !result.reason && result.completion &&
+            eligible() && !claim.aborted){
+          try{
+            if(owner.completeOrder(result.completion)===true && eligible() && !claim.aborted){
+              claim.removeEventListener("abort",cancel);
+              lease=bridge=validate=undefined;
+              phase="bound";reason=undefined;
+              return;
+            }
+          }catch{ /* no continuation on a lost owner */ }
+        }
         const next=result?.phase==="closed" ? "closed" : "refused";
         const message=next==="closed" ? undefined : "Afsluiting van de R37-sessie onbevestigd.";
         if(phase==="ending"){phase=next;reason=message;}
