@@ -7,14 +7,17 @@ import {stopProcessImage} from "./n9-cabinet.mjs";
 import {localPowerOwner} from "./n9-local-power.mjs";
 import {cabinetJournal} from "./n9-cabinet-journal.mjs";
 import {cabinetPolicy} from "./n9-local-source.mjs";
-import {inputs as I} from "./m31-map.generated.mjs";
+import {cabinet as C,inputs as I} from "./m31-map.generated.mjs";
 import {requireCondition as check,maxAge} from "./m31-reader.mjs";
 // DI12 observes the supply before V1. Only a stop reserved by this owner
 // may observe both values. Neither the browser nor an external owner can
 // declare a completed stop or use this as a permit for Start or reset.
+const accessClaims=new WeakSet(),resets=new WeakSet();
+export const attendedAccess=cap=>accessClaims.has(cap) && !cap.signal.aborted && !!cap.current();
 const owners=new WeakSet(), stops=new WeakSet(), starts=new WeakSet();
 export const localAirOwner=owner=>owners.has(owner) && !!owner.valves;
 export function localAirPermit(cap,action){
+  if(action==="reset")return resets.has(cap) && !cap.signal.aborted && !!cap.current();
   if(!(action==="newStart"?starts:stops).has(cap) || cap.request.action!==action || cap.signal.aborted)return false;
   return localAirProof(cap.current(),cap.request.session,cap.request.counter);
 }
@@ -56,6 +59,31 @@ export function localWielandOwner(options) {
   }
   const station=stationLink({...options,takeProduction},power,
     ()=>!!active || !!(air?.engaged && !air.transferred) || !!air?.busy || !!air?.unresolved);
+  let openedBy;
+  function localDoor(req){
+    return req.action==="access" && req.phase==="held" || req.action==="lock" && req.phase==="openAttended";
+  }
+  function postStopProof(req){
+    const reset=req.action==="reset" && req.phase==="held";
+    const pulsing=reset && active?.req===req;
+    const t=performance.now(),locking=req.action==="lock";
+    if((!localDoor(req) && !reset) || active?.lost || signal.aborted || station?.reserved ||
+       !live(m,t) || !live(w,t) || w.eventCounter!==req.counter || w.stopIdle!==true ||
+       w.stopEcho || (!pulsing && !w.stopLatched) || w.fault || !w.s0Ok || !w.ei || w.si || w.act ||
+       (w.inputWord&0x6c00)!==0x6c00 || (!pulsing && w.resetInput) || w.i9 ||
+       (reset && (!w.activeLocked || !w.passiveClosed || w.access || w.unlockCommand)) ||
+       m.di?.[I.DI_AIR_PRESSURE_OK]!==true || m.doReadback?.length!==16 ||
+       !Array.from(m.doReadback).every((v,i)=>(pulsing && i===C.DO_MONITORED_RESET || !reset && i===C.DO_ACCESS_REQUEST) ?
+          typeof v==="boolean" : v===(i===C.DO_ROBOT_POWER)))return;
+    const peer=station?.sample();
+    if(signal.aborted || (peer && (peer.programControl!==false || peer.doorControl!==false)))return;
+    const p=air?.afterStop(req.counter,w.s0Ok);
+    if(!p || (locking ? openedBy!==p.operator : openedBy!==undefined))return;
+    // Once reserved the exchange itself checks the transitional door images.
+    if(!active && (!w.passiveClosed || w.activeLocked===locking || w.access!==locking ||
+         w.unlockCommand!==locking || m.doReadback[C.DO_ACCESS_REQUEST]!==locking))return;
+    return p;
+  }
   function withdraw(){
     air?.withdraw();
     if(active)active.lost=true;
@@ -109,14 +137,18 @@ export function localWielandOwner(options) {
       fr5Stopped:r.fr5Stopped,counter:w.eventCounter,s0Ok:w.s0Ok};
   }
   function proof(s) {
+    if(localDoor(s) || s.action==="reset" && s.phase==="held" && air?.engaged)return postStopProof(s);
     const result=issue(s,s.action==="newStart");
     return typeof result==="string"?undefined:result;
   }
   function available(action,s) {
     if(active || air?.busy || signal.aborted || s?.busy)return false;
-    if(doorAction(action))return station?.permits(action,s)===true;
+    if(doorAction(action)){
+      const req={action,phase:s.phase,counter:s.counter};
+      return localDoor(req) ? !!postStopProof(req) : station?.permits(action,s)===true;
+    }
     if(station?.reserved && action!=="releaseStop")return false;
-    if(controlled(action,s?.phase))return !!proof({action,counter:s.counter});
+    if(controlled(action,s?.phase))return !!proof({action,phase:s.phase,counter:s.counter});
     return !air?.engaged && power.available(action,s);
   }
   const owner=Object.freeze({session,signal,cancel,program,fixture:false,localWieland:true,
@@ -155,8 +187,10 @@ export function localWielandOwner(options) {
       if(s.busy || !["powered","released","held"].includes(s.phase))return "";
       if(s.phase==="held" && air?.engaged){
         if(s.processIssue)return s.processIssue;
+        if(!s.supplyLost && postStopProof({action:"access",phase:"held",counter:s.counter}))
+          return "Wieland Stop bevestigd. Kies Toegang of afzonderlijk Reset. EI en de voedingsopdracht blijven aan.";
         if(air.unresolved)return "Ventielopdracht onbevestigd. Controleer het lokale logboek.";
-        if(m?.di?.[I.DI_AIR_PRESSURE_OK]!==false)return "Stop bevestigd. Voor reset is een nieuwe lokale bevestiging van afgesloten lucht nodig. DI12 is nog hoog.";
+        if(m?.di?.[I.DI_AIR_PRESSURE_OK]!==false)return "Controleer het oorspronkelijke toezicht, FR5-stilstand en het stopbeeld.";
         return "Stop bevestigd. Bevestig de fysieke isolatie opnieuw via het lokale bedienvenster. Wacht op FR5-stilstand.";
       }
       const result=issue({...s,action:s.phase==="released"?"releaseStop":s.phase==="powered"?"newStart":"reset"},s.phase==="powered");
@@ -165,11 +199,11 @@ export function localWielandOwner(options) {
     consume(req) {
       check(!active && Object.isFrozen(req) && req.session===session && available(req.action,req),
         "De keuze voor de kast is verlopen");
-      if(doorAction(req.action))return station.claim(req);
-      if(!controlled(req.action,req.phase))return power.consume(req);
+      if(doorAction(req.action) && !localDoor(req))return station.claim(req);
+      if(!controlled(req.action,req.phase) && !localDoor(req))return power.consume(req);
       const current=proof(req);
       check(current,"Uitgangsbeeld of toezicht gewijzigd");
-      const attended=localAirProof(current,session,req.counter);
+      const attended=localAirProof(current,session,req.counter) || localDoor(req) || req.action==="reset" && !!air?.engaged;
       if(attended && req.action==="newStart")air.begin(current);
       check(!seen.has(req.ticket),"Opdracht al gebruikt");
       seen.add(req.ticket);
@@ -184,19 +218,23 @@ export function localWielandOwner(options) {
       }
       active={req,append,record,operator:attended?current.operator:undefined};
       const cap=Object.freeze({request:req,signal,current:()=>active?.req===req?proof(req):undefined});
+      if(localDoor(req))accessClaims.add(cap);
+      if(attended && action==="reset")resets.add(cap);
       if(action==="releaseStop" && phase==="released")stops.add(cap);
       if(attended && action==="newStart" && phase==="powered")starts.add(cap);
       return cap;
     },
     finish(req,result,reason,step){
-      if(doorAction(req.action))return station.finish(req,result);
-      if(!controlled(req.action,req.phase))return power.finish(req,result);
+      if(doorAction(req.action) && !localDoor(req))return station.finish(req,result);
+      if(!controlled(req.action,req.phase) && !localDoor(req))return power.finish(req,result);
       const a=active;
       if(a?.req!==req){cancel();return false;}
       active=undefined;
       const ok=a.append("settle",{result,...(reason?{reason,step}:{})});
       a.record.abort();
-      if(a.operator)air.finish(req.action,ok?result:"uncertain",a.operator);
+      if(localDoor(req)){
+        if(ok && result==="observed")openedBy=req.action==="access"?a.operator:undefined;
+      }else if(a.operator)air.finish(req.action,ok?result:"uncertain",a.operator);
       if(!ok || result==="uncertain")cancel();
       return ok;
     }});

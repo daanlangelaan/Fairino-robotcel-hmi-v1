@@ -220,7 +220,7 @@ def inspect_site():
                 stat.S_IMODE(s.st_mode)==0o660 and s.st_nlink==1, 'Afwijkende stationssocket.')
         print('Stationssocket aanwezig. Gebruik status om de gegevensstroom te controleren.')
     else:
-        print('Geen stationssocket aangetroffen. Deur en productie wachten op de onafhankelijke bron.')
+        print('Geen stationssocket aangetroffen. Productie en de deurroute met uitgeschakelde voeding wachten op de onafhankelijke bron. Toegang na onderhoudsstop gebruikt lokaal toezicht.')
     for p in (STATE/'n9-74600eeb-cabinet.pending',STATE/'n9-74600eeb-valve.pending',STORE/'n9-pending'):
         if os.path.lexists(p):print('Openstaande registratie ·',p)
     return mac

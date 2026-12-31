@@ -14,13 +14,14 @@ export async function localDeclaration(page,read,supplied) {
   const word=supplied?"CEL VRIJ":"LUCHT AF";
   page("Longus R37 · lokaal toezicht\n"+
     "Drukschakelaar vóór V1 · DI12 "+(supplied?"hoog":"laag")+". Dit is geen meting van de cilinderdruk.\n\n"+
-    "Ik zie dat de cel leeg en vergrendeld is. Ik houd van buitenaf toezicht.\n"+
+    "Bij aanvang is de cel leeg en vergrendeld. Ik houd van buitenaf toezicht.\n"+
     "Ik bedien exclusief. Alleen de HMI schrijft naar de kast en Wieland 2100–2104.\n"+
     "Ik kan lokaal ingrijpen bij uitval. Het venster sluiten stopt de machine niet.\n"+
     (supplied
       ? "De luchttoevoer is aangesloten. Andere bediening en externe start zijn uitgesloten.\n"+
         "De HMI controleert handmodus, gestopt programma en uitgeschakelde aandrijvingen.\n"+
-        "SI en ACT komen samen op. Cilinders kunnen al bij druktoelating bewegen.\n"
+        "SI en ACT komen samen op. Cilinders kunnen al bij druktoelating bewegen.\n"+
+        "Toegang na Stop laat de robotvoeding en toevoer vóór V1 aan. Controleer beide deuren vóór vergrendelen.\n"
       : "Ik heb ter plaatse gecontroleerd dat de perslucht fysiek is afgesloten.\n"+
         "Beweging en externe start zijn onafhankelijk\n"+
         "verhinderd, ook als SI en ACT actief zijn.\n")+

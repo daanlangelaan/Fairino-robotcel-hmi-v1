@@ -139,7 +139,7 @@ export function bindOperatorView(doc) {
     ];
     const issues=[];
     if(s.phase==="ei" && c.restartSeconds>0)issues.push("Robotvoeding · wachttijd "+c.restartSeconds+" s.");
-    if(s.stationInput?.issue)issues.push(s.stationInput.issue);
+    if(s.stationInput?.issue)issues.push((s.guardedAir ? "Productie · " : "")+s.stationInput.issue);
     if(s.processIssue)issues.push(s.processIssue);
     if(s.supplyIssue)issues.push(s.supplyIssue);
     if(s.station)issues.push(s.station);
@@ -258,7 +258,7 @@ export function bindOperatorView(doc) {
     if(inPanel) {
       for(const [name,slot] of Object.entries(places))if(controls[name])target.set(controls[name],slot);
       const phase=({ei:"Na reset",powered:"Voeding aangevraagd",released:"Vrijgave",held:"Gestopt",
-        offAfterStop:"Na uitschakelen",openMaintenance:"Toegang",relocked:"Vergrendeld",
+        offAfterStop:"Na uitschakelen",openMaintenance:"Toegang",openAttended:"Toegang na Stop",relocked:"Vergrendeld",
         uncertain:"Onbevestigd",observing:"Alleen meting",cold:"Voor reset",openCold:"Toegang"})[session.phase];
       const closed=snapshot.operations?.closed===true;
       el("n9Phase").textContent=closed?"Ordersessie afgesloten":(session.fixture?"Model · ":"")+(phase||"N9");

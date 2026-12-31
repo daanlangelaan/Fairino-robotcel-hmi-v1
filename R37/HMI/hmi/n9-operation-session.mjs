@@ -35,9 +35,12 @@ export function n9Controls(base,op,owner,idle,online,program) {
     const robotRequired=action==="newStart" || action==="releaseStop"
       || (action==="reset" && state.phase==="held");
     const door=action==="access" || action==="lock";
+    const attended=state.guardedAir===true && state.valveSession===false &&
+      (state.phase==="held" && action==="access" || state.phase==="openAttended" && action==="lock");
     const permit=enabled && (!program.stopHeld || !["power","newStart","reset"].includes(action))
       && (owner.powerOnly ? ["reset","power","powerOff"].includes(action) :
-        owner.localWieland ? (door ? owner.doorBound===true && online==="off" && !program.programControl :
+        owner.localWieland ? (door ? !program.programControl && (attended
+          ? online==="stopped" && !program.stopHeld : owner.doorBound===true && online==="off") :
           robotRequired ? online==="stopped" : ["power","powerOff","reset"].includes(action)) :
         robotRequired ? online==="stopped" : online==="off")
       && owner.available(action,state);

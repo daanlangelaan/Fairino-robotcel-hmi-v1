@@ -232,7 +232,8 @@ const n9Steps = {
   ei:["ei",false,"power"],
   powered:["powerCommand",true,"newStart","powerOff"],
   released:["siAct",true,"releaseStop"],
-  held:["stopLatched",true,"reset","powerOff"],
+  held:["stopLatched",true,"reset","powerOff","access"],
+  openAttended:["unlockCommand",true,"lock"],
   offAfterStop:["stopLatched",false,"access","reset"],
   openMaintenance:["unlockCommand",false,"lock"],
   relocked:["stopLatched",false,"reset"],
@@ -311,7 +312,7 @@ function n9Choices(snapshot, now) {
     (supplied && op.valveSession===true));
   const image=localStop ? stopProcessImage(m?.doReadback) : 0;
   if(localStop && (image===null || op.processImage!==image || !Number.isSafeInteger(op.processRevision)))return choices;
-  if (cabinet.phase!==phase || w.stopEcho || w.stopLatched!==["held","offAfterStop","openMaintenance","relocked"].includes(op.phase)
+  if (cabinet.phase!==phase || w.stopEcho || w.stopLatched!==["held","offAfterStop","openMaintenance","openAttended","relocked"].includes(op.phase)
     || w.ei!==!["cold","openCold"].includes(op.phase) || w.resetRequired!==["resetRequired","stopLatched"].includes(phase)
     || w.resetReleased!==["ei","powerCommand","siAct"].includes(phase) || w.startLowSeen!==w.resetReleased
     || !w.passiveClosed || w.activeLocked===open || w.access!==open || w.unlockCommand!==open
@@ -320,9 +321,13 @@ function n9Choices(snapshot, now) {
     || (!localStop && m.doReadback.some((v,i)=>v!==(i===C.DO_ACCESS_REQUEST ? open : i===C.DO_ROBOT_POWER && powered))))
     return choices;
   for (const action of actions) {
-    if (service && !["powered","released"].includes(op.phase))continue;
+    const attended=service && op.valveSession===false && air && !held && !op.programControl &&
+      !op.supplyLost && !op.processIssue && w.stopIdle===true &&
+      (op.phase==="held" && ["access","reset"].includes(action) && op.processImage===0 ||
+       op.phase==="openAttended" && action==="lock");
+    if (service && !attended && !["powered","released"].includes(op.phase))continue;
     if (localStop && action!=="releaseStop") continue;
-    if (supplied && (op.phase==="held" || (op.phase==="powered" ? action!=="newStart" || !air
+    if (supplied && !attended && (op.phase==="held" || (op.phase==="powered" ? action!=="newStart" || !air
       : air && action!=="releaseStop"))) continue;
     if (held && !["releaseStop","powerOff","access","lock"].includes(action)) continue;
     const offer=op.offers[action];
@@ -335,7 +340,7 @@ function n9Choices(snapshot, now) {
     const supply=op.powerOnly===true || localWieland;
     if(supply && (relay || op.fixture || !(["reset","power","powerOff"].includes(action) ||
       localWieland && !op.powerOnly && (["newStart","releaseStop"].includes(action) ||
-        (op.doorBound===true && !service && !air && !powered && !op.programControl && ["access","lock"].includes(action))))))continue;
+        attended || (op.doorBound===true && !service && !air && !powered && !op.programControl && ["access","lock"].includes(action))))))continue;
     const same=previous && previous.service===service && previous.held===held && previous.relay===relay && previous.supply===supply && previous.localWieland===localWieland
       && previous.image===image && previous.revision===op.processRevision && previous.custody===op.custodyRevision
       && previous.ticket===offer.ticket && previous.phase===op.phase
@@ -513,6 +518,9 @@ function renderN9Choices(snapshot,locking) {
     : op?.busy || pending ? "Wacht op de terugmeldingen."
     : n9Confirming ? "Bevestiging wordt gecontroleerd."
     : op?.upstreamStop && op.pressureIssue ? op.pressureIssue
+    : op?.phase==="held" && n9Offers.has("access") ? "Wieland Stop bevestigd. Kies Toegang of Reset. EI en de voedingsopdracht blijven aan."
+    : op?.phase==="openAttended" ? w.passiveClosed===false ? "Sluit de passieve deur eerst. DO11 blijft aangevraagd."
+      : "Toegang aangevraagd. Controleer beide deuren en de slotzone vóór vergrendelen."
     : (op?.virtualPressure || op?.guardedAir) && op.phase==="powered" && cell.m31?.di?.[I.DI_AIR_PRESSURE_OK]===false
       ? "DI12 laag. Toevoerdruk OK ontbreekt voor Start."
     : (op?.virtualPressure || op?.guardedAir) && op.phase==="held"
@@ -578,7 +586,7 @@ function confirmSupply(first,question) {
   dialog.setAttribute("aria-describedby","supplyText");
   const form=document.createElement("form"),head=document.createElement("h2"),text=document.createElement("p");
   head.id="supplyTitle";head.textContent=title;
-  text.id="supplyText";text.textContent=question.slice(question.indexOf("?")+1).trim();
+  text.id="supplyText";text.textContent=action==="lock" ? question : question.slice(question.indexOf("?")+1).trim();
   const status=document.createElement("p"),row=document.createElement("div");
   status.className="exit-dialog-note";status.setAttribute("role","status");
   status.textContent="Actuele terugmeldingen ophalen…";
@@ -682,9 +690,13 @@ function bindN9Choices(submit) {
       const prefix="HMI · ";
       const question=choice.service && command==="newStart"
           ? "Wieland Start voor Onderhoud? SI en ACT kunnen inschakelen. De cilinders kunnen bewegen zodra V1 lucht doorlaat. De robot krijgt geen programmastart."
+          : choice.service && command==="access"
+          ? "Toegang na Stop aanvragen? Controleer stilstand, restenergie en vrije ruimte bij het slot. De robotvoeding en toevoer vóór V1 blijven aan. DO11 blijft aangevraagd tot apart vergrendelen."
           : choice.service && command==="releaseStop"
           ? "Wieland Stop? SI en ACT uit aanvragen. EI en K1 blijven aan. "+
             (choice.image ? processChannels(choice.image)+" blijven aangestuurd. " : "")+"DI12 meet alleen vóór V1."
+          : choice.service && command==="reset" && choice.phase==="held"
+          ? "Reset na Stop? Controleer ter plaatse dat de actieve deur vergrendeld is, de passieve deur dicht is en de cel vrij is. De toevoer vóór V1 blijft aan. SI en ACT vereisen een aparte Start."
           : choice.localWieland && command==="reset" && choice.phase==="held"
           ? "Reset Wieland? Controleer de vrije cel en de afgesloten perslucht. De robotvoeding blijft aan. SI en ACT blijven uit tot een aparte Start."
           : choice.localWieland && command==="releaseStop" && choice.image

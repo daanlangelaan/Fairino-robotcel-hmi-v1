@@ -1070,6 +1070,7 @@ const refreshRobot = createSingleFlight(async () => {
       op.discard("newStart");
       op.discard("releaseStop");
       if(op.status().phase==="held") op.discard("reset");
+      if(op.status().guardedAir){op.discard("access");op.discard("lock");}
     }
     if(localCabinet) {
       for(const action of ["power","powerOff","reset"]) {
@@ -1167,7 +1168,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.1-minipc.2",
+    hmiRelease:"3.7.1-minipc.3",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,

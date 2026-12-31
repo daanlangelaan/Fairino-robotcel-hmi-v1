@@ -5,7 +5,7 @@
 import {reasonCode,eventDescription} from "./n9-command-status.mjs";
 import {n9Cabinet,stopProcessImage,processChannels} from "./n9-cabinet.mjs";
 import {localAirProof} from "./n9-air-owner.mjs";
-import {localStopOwner,localAirOwner,localAirPermit} from "./n9-wieland-owner.mjs";
+import {attendedAccess,localStopOwner,localAirOwner,localAirPermit} from "./n9-wieland-owner.mjs";
 import {fixturePressure,acceptsFixturePressure,supplyChoice,maintenanceEvidence} from "./n9-pressure.mjs";
 import { randomUUID } from "node:crypto";
 import {automaticProgram} from "./r36-product.mjs";
@@ -33,14 +33,15 @@ const transitions = Object.freeze({
   ei: {power:"powered"},
   powered: {newStart:"released",powerOff:"ei"},
   released: {releaseStop:"held"},
-  held: {reset:"powered",powerOff:"offAfterStop"},
+  held: {reset:"powered",powerOff:"offAfterStop",access:"openAttended"},
+  openAttended: {lock:"held"},
   offAfterStop: {access:"openMaintenance",reset:"ei"},
   openMaintenance: {lock:"relocked"},
   relocked: {reset:"ei"},
 });
-const hi = phase=>["powered","released","held"].includes(phase);
-const open = phase=>["openCold","openMaintenance"].includes(phase);
-const held = phase=>["held","offAfterStop","relocked","openMaintenance"].includes(phase);
+const hi = phase=>["powered","released","held","openAttended"].includes(phase);
+const open = phase=>["openCold","openMaintenance","openAttended"].includes(phase);
+const held = phase=>["held","offAfterStop","relocked","openMaintenance","openAttended"].includes(phase);
 const live = (v,now)=>v?.connected===true && Number.isFinite(v.checkedAt)
   && v.checkedAt<=now && now-v.checkedAt<maxAge;
 const valid = t=>typeof t==="string" && t.length>0;
@@ -61,6 +62,7 @@ function consistent(phase,m,w,model=false,observingProcess=false,localStop=false
       : !Array.from(m.doReadback).every((v,i)=>observingProcess && model && phase==="released" && processBits.has(i)
         ? typeof v==="boolean" : v===(i===C.DO_ROBOT_POWER && hi(phase) || i===C.DO_ACCESS_REQUEST && open(phase))))) return false;
   const stop=n9StopStatus(w).phase;
+  if(phase==="openAttended" && (!model || w.stopIdle!==true || m.di[I.DI_AIR_PRESSURE_OK]!==true))return false;
   if (open(phase)) return stop==="access" && w.access && w.unlockCommand && !w.si && !w.act
     && !w.resetRequired && !w.resetReleased && !w.startLowSeen
     && !w.activeLocked && Boolean(w.inputWord & 16)===w.passiveClosed
@@ -121,6 +123,9 @@ export class N9FieldCommands {
     return localStopOwner(this.#authority) && (phase==="released" || phase==="held");
   }
   #supplyChoice(action,m) {
+    if((this.#phase==="held" && (action==="access" || action==="reset" && this.#siteAir())) || this.#phase==="openAttended")
+      return this.#siteAir() && !this.#retained && !this.#image && !this.#supplyLost &&
+        m?.di?.[I.DI_AIR_PRESSURE_OK]===true && (this.#phase==="held" || action==="lock");
     if(this.#siteAir()){
       if(this.#phase==="powered")return !this.#supplyLost && action==="newStart" &&
         m?.di?.[I.DI_AIR_PRESSURE_OK]===true && stopProcessImage(m.doReadback)===0;
@@ -395,6 +400,8 @@ export class N9FieldCommands {
       && !this.#used.has(ticket), "N9-keuze ontbreekt, is al gebruikt of is verlopen");
     const expires=this.#pending.expires, custody=this.#custodyRevision;
     const startWithAir=this.#pending.startWithAir;
+    const attendedReset=source==="held" && action==="reset" && this.#siteAir();
+    const attendedDoor=source==="held" && action==="access" || source==="openAttended" && action==="lock";
     this.#used.add(ticket);
     this.#pending=undefined;
     this.#busy=true;
@@ -431,6 +438,8 @@ export class N9FieldCommands {
         if(signal.aborted || custody!==this.#custodyRevision || this.#phase!==source || attached()!==true || authority.session!==this.#session) return false;
         if(this.#pressure!==undefined && !this.#model())return false;
         if(supply)return cap.current()===true;
+        if(attendedReset)return this.#siteAir() && localAirPermit(cap,action);
+        if(attendedDoor)return this.#siteAir() && attendedAccess(cap);
         const proof=cap.current();
         if (this.#siteAir()){
           return (action==="newStart" || action==="releaseStop") &&
@@ -488,7 +497,7 @@ export class N9FieldCommands {
           image:authority.stopImage,display,pressure:this.#pressure,
           localStop:this.#localStop()?cap:undefined,modelValves:this.#valveScope()?cap:undefined});
       } else if(action==="access" || action==="lock") {
-        receipt=await runN9DoorExchange({...common,action,route:held(source)?"maintenanceEnd":"cold"});
+        receipt=await runN9DoorExchange({...common,action,route:attendedDoor?"attendedStop":held(source)?"maintenanceEnd":"cold"});
       } else if(action==="power" || action==="powerOff") {
         receipt=await runN9PowerExchange({...common,level:action==="power",restart,
           ...(supply && action==="powerOff"?{beforeOff:cap.beforeOff}:{}),
@@ -502,7 +511,7 @@ export class N9FieldCommands {
         step="pulse";
         receipt=await runN9ModuleExchange({...common,action,powered:hi(source),restart,checkStart,
           pressure:starting?this.#pressure:undefined,
-          guarded:starting && this.#siteAir()?cap:undefined,
+          guarded:(starting || heldReset) && this.#siteAir()?cap:undefined,
           expectedPhase:starting?"ei":held(source)?"held":"cold"});
         step="controller";
         if(starting || heldReset) await checkStart(starting?"newStartFeedback":"heldResetFeedback");
@@ -517,7 +526,8 @@ export class N9FieldCommands {
       const [m,w]=await Promise.all([readM31(at),readWieland(action==="releaseStop")]);
       this.#noticeAir(m);
       if(authority.localWieland)authority.observe(m,w);
-      check(allowed() && m.checkedAt>=at && w.checkedAt>=at && w.eventCounter===counter
+      check((!(attendedDoor || attendedReset) || (m.di?.[I.DI_AIR_PRESSURE_OK]===true && w.stopIdle===true)) &&
+        allowed() && m.checkedAt>=at && w.checkedAt>=at && w.eventCounter===counter
         && (!this.#siteAir() || action!=="newStart" || m.di?.[I.DI_AIR_PRESSURE_OK]===true)
         && (this.#pressure===undefined || (this.#model() && (action!=="newStart" || m.di?.[I.DI_AIR_PRESSURE_OK]===true)))
         && consistent(next,m,w,this.#supplySupported(),false,action==="releaseStop" && this.#tracksImage()),"N9-eindtoestand onbevestigd");

@@ -42,6 +42,9 @@ function stopDetail(cell, cabinet, stop) {
   const {m31:m, n9Operation:op} = cell;
   const s = cabinet.signals;
   if (cabinet.phase==="unknown") return {text:cabinet.message};
+  if(op?.phase==="openAttended" && stop.phase==="access" && w.stopLatched && !w.stopEcho &&
+     w.stopIdle===true && w.unlockCommand && w.access && !w.si && !w.act && s.do11 && s.do16)
+    return {text:"Toegang na Stop. DO11 en KU hoog. Stopgeheugen blijft staan. Controleer de deuren ter plaatse."};
   const high = m.doReadback.flatMap((on,i)=>on && i!==C.DO_ROBOT_POWER
     ? ["DO"+(i+1)+" "+(stopLabels.get(i) ?? "vrij")] : []);
   const reasons = [];

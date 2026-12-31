@@ -11,10 +11,21 @@ local body=text:sub(1,cut-1)..[[
 end
 return module0()
 ]]
+local pipe=arg and arg[1]=="--pipe"
 local function run(filter,valve,condition)
   local now,started,writes,moves,grips=0,0,0,0,0
   local last="R37P001"
   local di,coils,reg={},{},{}
+  local function show(stage)
+    if not pipe then return end
+    io.write(stage," ",math.floor(now/700))
+    for _,field in ipairs({"ROBOT_HEARTBEAT","BATCH_TARGET_ECHO","BATCH_DONE","FAULT_CODE","CYCLE_COUNT",
+      "STATE","RUNNING","FAULT_ACTIVE","GLUE_ACTIVE","BATCH_COMPLETE","COMMS_OK"}) do
+      io.write(" ",(assert(reg["CELL_"..field],field)))
+    end
+    io.write("\n")
+    io.flush()
+  end
   for i=1,32 do di[i]=0 end
   for i=1,16 do coils[i]=0 end
   for _,i in ipairs({3,6,8,11,12,15,16+filter,valve==1 and 2 or 16}) do di[i]=1 end
@@ -58,10 +69,17 @@ local function run(filter,valve,condition)
   assert(not poll(now).start)
   now=700
   assert(poll(now).accepted and reg.CELL_BATCH_TARGET_ECHO==1)
+  show("ready")
+  if pipe then assert(io.read("*l")=="START 1") end
   now=704;started=1
   local order=poll(now)
   assert(order.start and order.locked and order.published and writes==0 and moves==0)
   started=0;now=708
+  if pipe then
+    now=1400
+    assert(poll(now).locked)
+    show("running")
+  end
   local pending,qty,arrival,railAt
   local context={
     clock=function() return now end,segmentTimeoutMs=2500,
@@ -101,8 +119,15 @@ local function run(filter,valve,condition)
     assert(last=="R37P001" and di[13]==0)
     for i=1,15 do assert(coils[i]==0) end
   end
+  if pipe then
+    show("end1")
+    now=now+704
+    assert(poll(now).complete)
+    show("end2")
+  end
   return moves,writes
 end
+if pipe then run(1,1);return end
 local moves,writes=0,0
 for f=1,6 do for v=1,2 do
   local m,w=run(f,v)

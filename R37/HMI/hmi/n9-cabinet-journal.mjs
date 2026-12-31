@@ -110,7 +110,8 @@ export function cabinetJournal(directory,signal,purpose="cabinet") {
             row.action==="access" && ["cold","offAfterStop"].includes(row.phase) ||
             row.action==="lock" && ["openCold","openMaintenance"].includes(row.phase) : power ? ["reset","power","powerOff"].includes(row.action) : wieland ?
             row.action==="newStart" && row.phase==="powered" || row.action==="releaseStop" && row.phase==="released" ||
-            row.action==="reset" && row.phase==="held" : ei)
+            ["reset","access"].includes(row.action) && row.phase==="held" ||
+            row.action==="lock" && row.phase==="openAttended" : ei)
             && !pending && text(row.action) && text(row.phase) && text(row.ticket) && !seen.has(row.ticket));
           pending={ticket:row.ticket,action:row.action,...(valve?{value:row.value}:{})};
           seen.add(row.ticket);

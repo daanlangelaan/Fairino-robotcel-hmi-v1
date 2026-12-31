@@ -18,13 +18,20 @@ const doc={hidden:false,getElementById:id=>ids.get(id),createElement:element,cre
 export async function paneel(t){
   const old=globalThis.document;
   globalThis.document=doc;
-  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document;});
+  let latest;
+  t.after(()=>{
+    // Leave the screen as on a final disabled poll, cancelling offer timers.
+    try{
+      if(latest)renderCell({...latest,cell:{...latest.cell,enabled:false,wieland:{...latest.cell.wieland,connected:false}}});
+    }finally{if(old)globalThis.document=old;else delete globalThis.document;}
+  });
   const {renderCell}=await import("../HMI/hmi/cell-view.mjs");
   const render=bindOperatorView(doc);
   return (cell,action,enabled)=>{
     const snapshot={cell,mode:"modbus",connected:false,capturedAt:Date.now(),machine:{running:false},
       controller:{configuredProgram:"R37_AUTO.lua"},coils:Array.from({length:6},()=>({value:false})),
       discreteInputs:[],operations:{}};
+    latest=snapshot;
     renderCell(snapshot);
     render(snapshot,"user");
     const button=buttons.get(action);

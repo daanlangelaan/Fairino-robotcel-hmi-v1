@@ -36,10 +36,22 @@ export function doorStatus(c){
   if(c.permitted?.access)return "Deur openen kan worden aangevraagd.";
   if(w.access && !w.passiveClosed)return "S2 open. De vergrendelkeuze is vervallen.";
   if(op.phase==="uncertain")return "Lopende deur- of kastopdracht onbevestigd.";
+  if(op.guardedAir){
+    if(op.processIssue)return "Deur · "+op.processIssue;
+    if(op.supplyLost)return "Deur · toevoermelding tijdens onderhoud weggevallen.";
+    if(op.phase==="released")return "Deur · SI of ACT actief. Eerst Wieland Stop. DI12 meet vóór V1.";
+    if(op.phase==="powered")return "Deur · nog geen bevestigde onderhoudsstop in deze sessie.";
+    if(["held","openAttended"].includes(op.phase)){
+      if(w.stopEcho || w.stopIdle!==true)return "Deur · terugname van de stopaanvraag onbevestigd.";
+      if(op.localConsole!=="attended")return "Deur · oorspronkelijk lokaal toezicht ontbreekt.";
+      if(!d.signals.di12)return "Deur · toevoermelding DI12 gewijzigd sinds onderhoud.";
+      return "Deur · controleer dezelfde onderhoudssessie, FR5-stilstand en stopretouren.";
+    }
+  }
   const reasons=[];
   if(w.si || w.act)reasons.push("SI of ACT actief");
   if(d.signals.do16)reasons.push("voedingsopdracht aan");
-  if(d.signals.di12)reasons.push("DI12 hoog vóór V1 valt buiten de huidige deurlogica");
+  if(d.signals.di12)reasons.push("DI12 hoog vóór V1 bij de route met uitgeschakelde voeding");
   if(op.stationInput?.issue)reasons.push(op.stationInput.issue);
   else if(!op.doorBound)reasons.push("lokale deurbediening niet gekoppeld");
   else if(!reasons.length)reasons.push("geen passende opdracht voor deze fase");

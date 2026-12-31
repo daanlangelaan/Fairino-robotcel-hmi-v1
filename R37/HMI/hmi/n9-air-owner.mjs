@@ -41,6 +41,16 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
       fixture:false,airIsolated:false,programControl:false,fr5Stopped:r.fr5Stopped,
       cycleRunning:r.cycleRunning,s0Ok});
   }
+  // Normal access after our own attended Stop, with the controller still
+  // monitored. This is neither a power-off statement nor an isolation proof.
+  function afterStop(counter,s0Ok) {
+    if(!ended || started || transferred || broken || inFlight || outstanding() ||
+       !custody || custody!==stoppedBy || !reference)return;
+    const p=sample(counter,s0Ok);
+    if(!p || p.operator!==custody || p.rest.stop!==true || reference.epoch!==p.rest.epoch ||
+       reference.q.some((v,i)=>Math.abs(v-p.rest.q[i])>0.02))return;
+    return p;
+  }
   function evidence(action,counter,s0Ok) {
     const p=sample(counter,s0Ok);
     if(!p || s0Ok!==true || !["newStart","releaseStop","valve"].includes(action))return;
@@ -97,7 +107,7 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
       return ok;
     }
   });
-  return Object.freeze({valves,evidence,
+  return Object.freeze({valves,evidence,afterStop,
     get transferred(){return transferred;},
     transfer(counter,tolerance){
       const p=valves.read();
@@ -129,6 +139,10 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
     begin(p){custody=p.operator;reference=p.rest;},
     finish(action,result,operator) {
       if(result!=="observed") {broken=true;return;}
+      if(action==="reset"){
+        ended=false;
+        custody=reference=stoppedBy=undefined;
+      }
       if(action==="newStart"){started=true;cycle++;}
       if(action==="releaseStop"){ended=true;started=false;stoppedBy=operator;}
     }});

@@ -49,7 +49,9 @@ export async function runN9DoorExchange({
   client, expectedMac, readWieland, authorized, signal, action, counter, route, display,
   now = () => performance.now(), wait = sleep,
 }) {
-  const opening = action === "access", maintenance = route === "maintenanceEnd";
+  const opening = action === "access", attended = route === "attendedStop";
+  const maintenance = route === "maintenanceEnd" || attended;
+  const output=(i,high)=>i===channel ? high : attended && i===C.DO_ROBOT_POWER;
   let sent = false, reserved = false, lastTime, began, sentAt;
   function guard() {
     check(!signal.aborted && authorized() === true && !signal.aborted,
@@ -76,7 +78,7 @@ export async function runN9DoorExchange({
     const receipt = await client.runExclusive(async request => {
       // AccessRequests supplies its existing stability/eligibility checks.
       // Its N7-only trialReturns profile cannot be reused for N9. Apply
-      // the stricter N9 words, power and pressure exclusions on every read.
+      // the exact N9 words, DO16 and upstream DI12 for the selected route.
       const eligibility = new AccessRequests();
       let previousM, previousW, alive, edge, baseline, finish, progress = 0;
       const ask = async pdu => {
@@ -108,12 +110,13 @@ export async function runN9DoorExchange({
         const [enabled] = await readRegisters(ask, 3, 13500 + channel, 1);
         check(mode === 0 && enabled === 0, "DO11 vereist niveaumodus zonder puls");
         const m = { ...await readM31(ask, expectedMac), checkedAt:at, measuredAt:Date.now(), connected:true };
-        check(m.di[I.DI_AIR_PRESSURE_OK] === false && m.doReadback.every((on,i) =>
-          on === (i === channel && (sent ? opening : !opening))),
+        check(m.di[I.DI_AIR_PRESSURE_OK] === attended && m.doReadback.every((on,i) =>
+          on === output(i,sent ? opening : !opening)),
           "M31-uitgang, DO11 of drukmelding wijkt af");
         const wBegan=guard();
         const w = await readCurrent();
         const end = guard();
+        if(attended)check(w.stopIdle===true,"Stopaanvraag tijdens toegang of afwijkende stopwoorden");
         const image = doorImage(w, counter, maintenance, sent && opening && progress===31);
         const tw = w.checkedAt;
         check(Number.isFinite(tw) && tw >= wBegan && tw <= end &&
@@ -150,7 +153,7 @@ export async function runN9DoorExchange({
         return request(pdu);
       }, 5, channel, opening ? 0xff00 : 0);
       const levels = await readBits(ask, 1, 0, 16);
-      check(levels.every((on,i) => on === (i === channel && opening)), "DO11 of overige uitgangen niet bevestigd");
+      check(levels.every((on,i) => on === output(i,opening)), "DO11 of overige uitgangen niet bevestigd");
       while (true) {
         await wait(pollMs,undefined,{signal});
         const {image,first,last,tw,end} = await sample();

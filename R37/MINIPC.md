@@ -1,8 +1,8 @@
 # R37 op de mini-pc
 
-**Versie 3.7.1-minipc.2 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
+**Versie 3.7.1-minipc.3 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
 
-De installatieprocedure wisselt uitsluitend de HMI. De nieuwe [stationsdienst](HMI/tools/station-service.mjs) koppelt een lokale gegevensbron aan de bestaande HMI. De [systemd-unit](HMI/deploy/systemd/fairino-hmi-station.service) is nog niet geactiveerd. Een fysieke leverancier van de metingen en startbevestiging ontbreekt in de beschikbare MiniPC-export. Deze versie alleen lost de bediening van deur en productie op de echte cel dus nog niet op.
+De installatieprocedure wisselt uitsluitend de HMI. Voor normale toegang na een bevestigde onderhoudsstop gebruikt deze versie de bestaande lokale bediening. De [stationsdienst](HMI/tools/station-service.mjs) en [systemd-unit](HMI/deploy/systemd/fairino-hmi-station.service) zijn nog niet geactiveerd. Voor automatische productie ontbreekt de fysieke bron van actuele sessiegegevens en startbevestiging in de beschikbare MiniPC-export.
 
 Dit is een update voor een bestaande installatie. Begin met de controle. Deze leest het lokale profiel en de pakketbestanden. Ze bedient de machine niet. De bestanden in de hoofdmap van de repository horen bij een oudere HMI. Gebruik uitsluitend de map R37 van deze branch.
 
@@ -26,9 +26,9 @@ De update gebruikt systemd, de bestaande dienst `fairino-hmi.service`, gebruiker
 | M31 | De installer controleert de bestaande lokale identiteit en bewaart bij de eerste installatie een aparte kopie in `/etc/fairino-hmi-n9.mac`. Bij verschil stopt de installatie. De HMI blijft de werkelijke module bij het uitlezen controleren. |
 | N9 | Het bestaande `/etc/fairino-hmi-n9-session.json` bevat onder andere de projectspecifieke beoordeling, revisie en vijf stopwoorden. De update maakt hier geen waarden voor aan. |
 | FR5 | De controle vergelijkt de twee **meegeleverde** bestanden met het [manifest](HMI/hmi/r37-host/dist/manifest.json). De versies op de controller moeten afzonderlijk overeenkomen. Er wordt niets naar de robot geüpload. |
-| Station | De onafhankelijke bron op `/run/fairino-hmi-n9-input.sock` levert live deurvoorwaarden en de productieoverdracht. De controle meldt de aanwezigheid van de socket. De HMI laat zien of er bruikbare metingen binnenkomen. |
+| Station | De onafhankelijke bron op `/run/fairino-hmi-n9-input.sock` hoort bij de productieoverdracht en de deurroute met uitgeschakelde voeding. De controle meldt de aanwezigheid van de socket. De HMI toont of er actuele metingen binnenkomen. |
 
-Ontbreekt de stationsbron, dan blijven de gekoppelde functies voor deur en automatische productie onbeschikbaar. Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` heeft een andere taak. Het ondersteunt de kast en het onderhoud. De meegeleverde simulatie levert geen veldgegevens.
+Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` ondersteunt de kast en het onderhoud, inclusief de nieuwe deurroute na Stop. De simulatie levert geen veldgegevens.
 
 ## Een nieuwe export vergelijken
 
@@ -58,7 +58,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.2, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.3, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -72,7 +72,16 @@ sudo /usr/bin/dash /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
 
 Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die uitsluitend als de beschreven toestand ter plaatse klopt. DI12 zit vóór V1. Een gemeten hoge SI/ACT bij het starten van de HMI geeft geen bestaande ventielsessie terug. De onderhoudsbediening hoort bij de in dezelfde sessie bevestigde Wieland Start. Het sluiten van het venster is geen stopopdracht.
 
-Bij een bevestigde Wieland Stop met vrije procesuitgangen kan de lokale bediening nu terug naar een afzonderlijke reset. Daarvoor gebruikt de HMI een nieuwe lokale bevestiging van fysieke luchtisolatie, actuele FR5-stilstand en het bij dezelfde Stop behorende N9-beeld. Een achtergebleven uitgang of onzekere opdracht wordt niet gewist. Reset start geen programma. De grijper toont DI3, DI4 en DI5 apart. Een uitgangsterugmelding bewijst geen grip.
+### Normale toegang na Stop in de simulatie
+
+Deze proef begint met een door dezelfde lokale onderhoudssessie bevestigde Wieland Start. Het model houdt DO16 en de toevoermelding DI12 hoog. De werkelijke K1-contactstand en de druk achter V1 blijven onbekend. Deze route is geen energie-isolatie.
+
+1. Na Wieland Stop controleert de HMI de stopecho en de terugname van de aanvraag, het stopgeheugen, SI en ACT uit en de retouren I11, I12, I14 en I15. De FR5-stilstand en het oorspronkelijke lokale toezicht blijven bewaakt. Procesuitgangen moeten vrij zijn.
+2. **Toegang aanvragen** is een aparte keuze. De HMI vraagt DO11 aan en volgt I8, de wachttijd van vijf seconden, KU, I13 en S1. De HMI schakelt het slot niet rechtstreeks. Geen automatische terugname bij een onzekere uitkomst.
+3. Bij een open passieve deur vervalt de keuze voor vergrendelen. Na het sluiten van beide deuren vraagt **Deur vergrendelen** een afzonderlijke bevestiging van de vrije slotzone. De HMI trekt DO11 terug en controleert de retouren. De stop blijft staan.
+4. **Reset** en **Wieland Start** zijn afzonderlijke keuzes. In deze sessie kan de reset met toevoer vóór V1 plaatsvinden. De reset geeft geen startpuls. Pas na een nieuwe bevestigde Start komt onderhoud opnieuw beschikbaar.
+
+De vorige route met fysiek afgesloten lucht en een nieuwe lokale bevestiging blijft beschikbaar. Een achtergebleven procesuitgang of een onbevestigde opdracht wordt niet gewist. De grijper toont DI3, DI4 en DI5 apart. Een uitgangsterugmelding bewijst geen grip.
 
 ## Herstel
 
@@ -83,7 +92,7 @@ Zet de cel buiten bedrijf, sluit het toezichtvenster en stop de dienst. Gebruik 
 ```bash
 python3 -IB controles/test_install.py
 texlua controles/lua-proces.lua
-bash check.sh --test-concurrency=1 controles/*.test.mjs controles/laat-bericht.mjs
+bash check.sh --test-concurrency=1 controles/*.test.mjs controles/laat-bericht.mjs controles/order-keten.mjs
 ```
 
-De Python-tests gebruiken tijdelijke mappen. De Lua-proef werkt met texlua of Lua 5.3/5.4. Ze draait de scanner en de orderverwerking uit de controllerbron met gemodelleerde signalen, klok en bewegingen. De netwerkstart en fysieke bewegingen vallen buiten die proef. De Node-tests gebruiken onder meer een gemodelleerde FR5, M31 en N9. Het shellscript vereist Bubblewrap en een systeeminstallatie van Node. Testgegevens worden niet met de HMI geïnstalleerd.
+De gecombineerde orderproef vereist texlua op het zoekpad. De Python-tests gebruiken tijdelijke mappen. De Lua-proef werkt met texlua of Lua 5.3/5.4. Ze draait de scanner en de orderverwerking uit de controllerbron met gemodelleerde signalen, klok en bewegingen. De netwerkstart en fysieke bewegingen vallen buiten die proef. De Node-tests gebruiken onder meer een gemodelleerde FR5, M31 en N9. Het shellscript vereist Bubblewrap en een systeeminstallatie van Node. Testgegevens worden niet met de HMI geïnstalleerd.

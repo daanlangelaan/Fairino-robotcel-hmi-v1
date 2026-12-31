@@ -1,10 +1,10 @@
 # FAIRINO FR5 · R37 / Wieland N9 · mini-pc
 
-**3.7.1-minipc.2** · simulatieversie van de bestaande Linux-HMI. De HMI gebruikt nu dezelfde Lua als de FR5-export van 31 december. De update bevat een stationsdienst, diagnose per functie en een correctie in de terugkeer van onderhoud naar reset. Geen installatie of wijziging aan de robot.
+**3.7.1-minipc.3** · simulatieversie van de bestaande Linux-HMI. De HMI gebruikt dezelfde Lua als de FR5-export van 31 december. De nieuwe route voor normale toegang na Wieland Stop is getest met de bedienpagina, het lokale toezicht en gemodelleerde signalen. Er is niets op de cel geïnstalleerd.
 
 **[Actueel testverslag](SIMULATIE.md)** · [Installatie, controle en herstel](MINIPC.md)
 
-Deur en productiestart gebruiken de afzonderlijke stationsbron. Alleen het toezichtvenster levert die gegevens niet. Controleer eerst de bestaande installatie. De hieronder beschreven simulatie en de uitslagen in de map simulatie horen bij de oorspronkelijke versie.
+Bij lokaal bewaakt onderhoud blijven de robotvoedingsopdracht en de toevoer vóór V1 aan tijdens de deurvraag. De HMI vraagt toegang aan via DO11. Wieland beslist over KU. De afzonderlijke stationsbron is nog nodig voor de deurroute met uitgeschakelde voeding en voor automatische productie. De onderstaande simulatie en de uitslagen in de map simulatie horen bij de oorspronkelijke versie.
 
 ## Herkomst van R37
 

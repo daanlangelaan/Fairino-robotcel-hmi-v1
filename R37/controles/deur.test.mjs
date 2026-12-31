@@ -12,10 +12,10 @@ function words(values) {
   return b;
 }
 function rig(action="access",route="cold") {
-  const access=action==="access", maintenance=route==="maintenanceEnd";
+  const access=action==="access", attended=route==="attendedStop", maintenance=route==="maintenanceEnd" || attended;
   const ctl=new AbortController(), mac="02:00:00:aa:bb:01";
   const client=new ModbusTcpClient({host:"unused.invalid"});
-  const env={now:0,ctl,commands:[],sockets:[],traces:[],authorized:true,reads:[]};
+  const env={now:0,ctl,pressure:attended,other:attended?0x8000:0,commands:[],sockets:[],traces:[],authorized:true,reads:[]};
   const socket={};
   const sent=()=>env.sentAt!==undefined;
   const elapsed=()=>env.now-env.sentAt;
@@ -58,7 +58,7 @@ function rig(action="access",route="cold") {
     const decoded=await readWieland(async pdu=>words({
       1199:[0x7460,0x0eeb],1099:levels,1299:[0xffff],
     }[pdu.readUInt16BE(1)]),"74600eeb",true,true);
-    const w={...decoded,connected:true,checkedAt:env.now};
+    const w={...decoded,connected:true,checkedAt:env.now,...(attended?{stopIdle:true}:{})};
     env.edit?.(w,ms);
     env.traces.push([env.now,w.rawWords[0]&~2,w.rawWords[2],w.rawWords[3]]);
     return w;
@@ -74,7 +74,7 @@ async function refused(r,sent,extra={}) {
   assert.deepEqual(r.commands,sent?[[5,10,r.params.action==="access"?0xff00:0]]:[]);
 }
 
-for(const route of ["cold","maintenanceEnd"]) for(const action of ["access","lock"]) {
+for(const route of ["cold","maintenanceEnd","attendedStop"]) for(const action of ["access","lock"]) {
   test("N9 "+route+" · "+action+" uses a single level and observes the separate replies",async()=>{
     const r=rig(action,route), opening=action==="access";
     assert.deepEqual(await r.run(),{phase:opening?"unlockObserved":"relocked",action,route,counter:42,sent:true});
@@ -285,4 +285,33 @@ test("Deursignalen geven zelf geen opdracht en een verdwenen bevestiging komt ni
   assert.equal(power.signal.aborted,true);
   assert.equal(!!cap.current(),false);
   assert.equal(station.permits("access",r),false);
+});
+
+test("Lokale deur · verkeerde voeding, toevoer, stopwoorden of retour sluiten opdracht uit",async()=>{
+  for(const action of ["access","lock"]){
+    for(const tweak of [
+      r=>r.pressure=false,r=>r.other=0,r=>r.other|=1,
+      r=>r.edit=w=>{w.stopIdle=false;},r=>r.edit=w=>{delete w.stopIdle;},
+      ...[10,11,13,14].map(i=>r=>r.change=raw=>raw[2]^=1<<i),
+      ...[0,6,7,13,14].map(i=>r=>r.change=raw=>raw[0]^=1<<i)
+    ]){
+      const r=rig(action,"attendedStop");tweak(r);
+      await refused(r,false);
+    }
+  }
+});
+
+test("Lokale deur · Stop aan de timergrens, terugval of verlies van toezicht geeft nooit herhaling",async()=>{
+  for(const at of [0,4900,5000,5100,5400]){
+    for(const change of [
+      r=>r.edit=(w,ms)=>{if(ms>=at)w.stopIdle=false;},
+      r=>r.change=(raw,ms)=>{if(ms>=at)raw[0]|=0x80;},
+      r=>r.advance=ms=>{if(ms>=at)r.authorized=false;},
+      r=>r.advance=ms=>{if(ms>=at)r.other=0;},
+      r=>r.advance=ms=>{if(ms>=at)r.pressure=false;}
+    ]){
+      const r=rig("access","attendedStop");change(r);
+      await refused(r,true);
+    }
+  }
 });

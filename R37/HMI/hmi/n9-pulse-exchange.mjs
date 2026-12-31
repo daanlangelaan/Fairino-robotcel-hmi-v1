@@ -40,8 +40,8 @@ export async function runN9ModuleExchange({client, expectedMac,readWieland,autho
       const traces=[{},{},{}];
       const site=guarded!==undefined;
       const upstream=pressure!==undefined || site;
-      check(!site || (pressure===undefined && !reset && guarded.request?.counter===counter &&
-        localAirPermit(guarded,"newStart")),"Geen zelfstandige plaatselijke Startkeuze");
+      check(!site || (pressure===undefined && (!reset || powered && expectedPhase==="held") &&
+        guarded.request?.counter===counter && localAirPermit(guarded,action)),"Geen afzonderlijke lokale pulsbevestiging");
       const started=now();
       let previous=started,first,clock,edge=false,at,stable,initial,advanced=0,seenLast;
       const trace=(t,value,time)=>{
@@ -73,11 +73,11 @@ export async function runN9ModuleExchange({client, expectedMac,readWieland,autho
         const idle={...settings,[reset?"resetSettings":"startSettings"]:{...source,enabled:0}};
         checkModuleIdle(idle);
         const selected=pulseBits[action];
-        // Supply OK must already be present before the Start pulse and
-        // remain present during it. A reset still requires the dry path.
+        // Only the same monitored session can request reset with supply
+        // after its own confirmed Stop. Cold reset remains a dry action.
         const air=m.di[I.DI_AIR_PRESSURE_OK];
-        check(air===upstream && (!upstream || (!reset && (site ?
-          localAirPermit(guarded,"newStart") : acceptsFixturePressure(pressure,client))))
+        check(air===upstream && (!upstream || (site ?
+          localAirPermit(guarded,action) : !reset && acceptsFixturePressure(pressure,client)))
           && m.doReadback.length===16
           && Array.from(m.doReadback).every((v,i)=>i===selected ? typeof v==="boolean"
             : v===(powered && i===C.DO_ROBOT_POWER)),"Afwijkende M31-uitgang of DI12");
@@ -88,7 +88,7 @@ export async function runN9ModuleExchange({client, expectedMac,readWieland,autho
         guard();
         const image=n9BootImage(w), word=w?.inputWord;
         const high=Boolean(word & (reset ? 0x40 : 0x100));
-        check(w?.connected===true && w.crc===n9DiagnosticCrc && w.eventCounter===counter
+        check((!site || w?.stopIdle===true) && w?.connected===true && w.crc===n9DiagnosticCrc && w.eventCounter===counter
           && w.checkedAt>=from && w.checkedAt<=end && end-mt<200 && end>=mt
           && !["unknown","mismatch"].includes(image) && !w.stopEcho && !w.fault && w.s0Ok
           && w.activeLocked && w.passiveClosed && !w.access && !w.unlockCommand
