@@ -4,6 +4,7 @@ import {lstatSync,readFileSync} from "node:fs";
 import {createConnection} from "node:net";
 import {readFrames,sendFrame} from "./n9-site-source.mjs";
 import {maxAge,requireCondition as check} from "./m31-reader.mjs";
+import {localProduction} from "./r37-local-production.mjs";
 import {validTarget} from "./r36-product.mjs";
 
 export const inputPath="/run/fairino-hmi-n9-input.sock";
@@ -62,7 +63,11 @@ const stamp=(type,key)=>({type,protocol:code,...keyOf(key)});
 // Clock values across processes are CLOCK_MONOTONIC milliseconds. Preserve
 // the acquisition age in the HMI's performance.now domain. Never refresh it
 // on read. Only a new producer frame can move it forward.
-export function stationForSite(key,signal,transport) {
+export function stationForSite(key,signal,transport,site) {
+  // Select exactly once. Never switch sources on a disconnect.
+  const external=()=>!!lstatSync(inputPath,{throwIfNoEntry:false});
+  if(site?.supervision?.onProduction && site.runtime && !external())
+    return localProduction(key,signal,transport,{...site,external});
   const life=new AbortController();
   const localStart=performance.now(),began=now(),offset=began-localStart;
   let listener,at,source,wire,id,sequence=0,claim,attempt,expiry,baseline,attached,deadline;

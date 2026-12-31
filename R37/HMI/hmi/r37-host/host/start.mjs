@@ -182,6 +182,7 @@ export function bindStart({client,lease,connectedAt=performance.now()}){
       clock.cancel();
     },
     cancel:revoke,signal:ended.signal,get closed(){return closed;},get phase(){return phase;},
+    get remainingMs(){return !closed && epoch!==undefined ? Math.max(0,epoch+duration-performance.now()) : undefined;},
     get completion(){return phase==="closed"?host.completion:undefined;},
     get reason(){return reasonText;},get currentCalls(){return queries;}});
 }

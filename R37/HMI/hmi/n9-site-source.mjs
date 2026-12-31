@@ -25,7 +25,7 @@ export function localPolicy(){
   if(!installed || !stat(file))return;
   for(const d of ["/etc","/run","/opt",root,root+"/hmi",root+"/tools"])safe(d,true);
   for(const n of ["n9-local-source","n9-cabinet-journal","n9-site-source","n9-ei-consent","n9-service","n9-site-terminal",
-    "n9-k1-observation","n9-command-status","n9-station","n9-station-io","r37-production","n9-closed-air"])
+    "n9-k1-observation","n9-command-status","n9-station","n9-station-io","r37-production","r37-local-production","r37-fr5-files","r37-start-edge","n9-closed-air"])
     safe(root+"/hmi/"+n+".mjs");
   safe(root+"/tools/start-hmi.mjs");safe(file);
   check(stat(file).size<=2048,"Ongeldige N9-configuratie");
@@ -109,6 +109,11 @@ export function siteSupervision(cfg) {
       if(channel?.prompt && !channel.sequence && !sameSupply(channel))stop(channel);
     };
   }
+  let orderHandler;
+  current.onProduction=cb=>{
+    check(!orderHandler && typeof cb==="function","Dubbele productiekoppeling");
+    orderHandler=cb;
+  };
   current.airInput=true;
   current.onWithdrawal=f=>{check(!withdrawal && typeof f==="function","Dubbele kastbewaking");withdrawal=f;};
   function inspect(){
@@ -135,6 +140,24 @@ export function siteSupervision(cfg) {
         c.awaiting=false;
         c.at=t;
         hello();
+        return;
+      }
+      if(f.type==="order"){
+        const p=current();
+        check(channel===c && c.closed && c.sequence && p?.session===key.session &&
+          f.session===key.session && Object.keys(f).length===4 && typeof f.line==="string" &&
+          f.line.length<=48 && !c.orderPending && Number.isFinite(f.at) && f.at>=c.at && f.at<=t &&
+          t-f.at<maxAge && f.at>(c.previousOrder??0),"Ongeldige opdracht uit lokaal toezicht");
+        c.orderPending=true;
+        c.previousOrder=f.at;
+        function reply(message){
+          c.orderPending=false;
+          if(channel!==c || !current())return;
+          sendFrame(s,{type:"orderStatus",session:key.session,
+            message:String(message).replace(/[^\x20-\x7e]/g," ").slice(0,480)});
+        }
+        Promise.resolve().then(()=>orderHandler ? orderHandler(f.line,p) :
+          "Externe stationsbron geselecteerd.").then(reply,e=>reply(e.message)).catch(()=>stop(c));
         return;
       }
       if(prompt && !c.sequence)check(sameSupply(c) && f.type===(prompt.di12?"closedPresence":"wieland"),

@@ -13,10 +13,12 @@ import {productionRequest} from "../HMI/hmi/r37-production.mjs";
 import {bench} from "./kastmodel.mjs";
 import {setup,production} from "./stationsmodel.mjs";
 const bundle=JSON.parse(readFileSync(new URL("../HMI/hmi/r37-host/dist/manifest.json",import.meta.url)));
+import {model} from "./lokale-bron.mjs";
 const yes=()=>true;
 
-test("Wieland Start → overdracht → één bevestiging → Lua → twee eindmetingen",{timeout:12000},async t=>{
-  const s=setup(t,"transfer");
+for(const local of [false,true])test((local?"Lokale order en CO100":"Stationsdienst")+" → Wieland Start → overdracht → één bevestiging → Lua → twee eindmetingen",{timeout:12000},async t=>{
+  const s=local?model():setup(t,"transfer");
+  if(!local)
   Object.assign(s.cell,{doorControl:false,airIsolated:false,fr5Isolated:false,fr5Stopped:true,powerOffConfirmed:false});
   const b=await bench(t,false,s);
   const session=createR37ProgramSession({scope:b.owner.programSource,
@@ -27,23 +29,45 @@ test("Wieland Start → overdracht → één bevestiging → Lua → twee eindme
     }});
   assert.ok(session.bind());
   await tick();
-  const measure=()=>s.publish("measurement");
+  const measure=()=>{if(!local)s.publish("measurement");};
   measure();
   const timer=setInterval(measure,120);
   t.after(()=>clearInterval(timer));
   await tick();
   await b.choose("newStart");
   assert.ok((await b.poll()).tickets.length);
-  production(s);
-  s.owner.target=1;
-  s.publish("transfer");
+  if(local){
+    await assert.rejects(s.line("VRIJ 1"));
+    await assert.rejects(s.line("PRODUCTIE 1 one one one"));
+    s.badFile=true;
+    await assert.rejects(s.line("PRODUCTIE 1 true true true"),/wijkt af/);
+    s.badFile=false;
+    await s.line("PRODUCTIE 1 true true true");
+    s.owner=b.owner.productionLease.read();
+    assert.equal(s.owner.startCommitted,false);
+    assert.equal(s.owner.motionPermit,false);
+    await assert.rejects(s.line("VRIJ 1"));
+  }else{
+    production(s);
+    s.owner.target=1;
+    s.publish("transfer");
+  }
   await tick();await tick();
   assert.equal(session.status().phase,"attached");
   assert.equal((await b.poll()).tickets.length,0);
   assert.equal(s.sends,0);
   s.programState=2;
-  s.owner.motionPermit=true;
-  s.owner.permittedOrderId=s.owner.orderId;
+  if(local){
+    await assert.rejects(s.line("VRIJ 2"));
+    s.mode=1;
+    await assert.rejects(s.line("VRIJ 1"));
+    s.mode=0;
+    await s.line("VRIJ 1");
+    assert.deepEqual(s.writes,[]);
+  }else{
+    s.owner.motionPermit=true;
+    s.owner.permittedOrderId=s.owner.orderId;
+  }
   measure();await tick();
   const svc=productionRequest(()=>b.owner.productionLease);
   const child=spawn("texlua",["controles/lua-proces.lua","--pipe"],{stdio:["pipe","pipe","inherit"]});
@@ -95,4 +119,13 @@ test("Wieland Start → overdracht → één bevestiging → Lua → twee eindme
   assert.equal((await exit)[0],0);
   await assert.rejects(svc.submit(body,ready,yes,yes));
   assert.equal(s.sends,1);
+  if(local){
+    assert.deepEqual(s.writes,[65280,0]);
+    assert.equal(b.owner.productionLease.read().startCommitted,true);
+    b.bank.doReadback[0]=true;
+    assert.equal((await b.poll()).cell.n9Operation.programControl,true);
+    s.socket.destroyed=true;
+    assert.equal(b.owner.programControl(b.op.status()),false);
+    assert.ok(b.owner.productionLease.signal.aborted);
+  }
 });

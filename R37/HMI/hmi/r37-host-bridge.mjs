@@ -233,7 +233,7 @@ export async function startR37Host({client,owner,checkScope}={}){
   function view(){
     const t=now();
     return {phase:ended?(fault?"refused":"closed"):link?.phase??"listening",reason:fault,
-      frames,images,domain:"performance.now",program,bundleSha:m.bundleSha,tableName:m.tableName,tableSha:m.tableSha,
+      remainingMs:link?.remainingMs,frames,images,domain:"performance.now",program,bundleSha:m.bundleSha,tableName:m.tableName,tableSha:m.tableSha,
       current:!ended&&!ending?.sent&&!!sample&&frames>=2&&frame?.accepted===true&&fresh(lastProof,t)&&
         fresh(sample.at,t)&&fresh(frame.at,t,frame.maxAgeMs)&&!!liveStream()&&!!modbus(),
       lastPoll:sample&&{...sample,ageMs:t-sample.at},

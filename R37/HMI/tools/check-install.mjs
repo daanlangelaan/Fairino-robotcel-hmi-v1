@@ -27,6 +27,7 @@ export async function checkFiles(){
     if(createHash("sha256").update(data(name)).digest("hex")!==sha)throw Error("Afwijkende bundel of tabel · "+name);
   }
   await import("../hmi/r37-host-bridge.mjs");
+  await import("../hmi/n9-station-io.mjs");
 }
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   try{

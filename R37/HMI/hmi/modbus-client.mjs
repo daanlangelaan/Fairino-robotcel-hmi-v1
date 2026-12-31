@@ -69,9 +69,11 @@ export class ModbusTcpClient {
     return this.runExclusive((request) => request(pdu));
   }
 
-  runExclusive(operation) {
+  runExclusive(operation, pinnedSocket) {
     const run = this.queue.then(async () => {
-      const socket = await this.ensureConnected();
+      if (pinnedSocket && (this.socket !== pinnedSocket || pinnedSocket.destroyed || !pinnedSocket.writable))
+        throw Error("Oorspronkelijke Modbus-verbinding vervallen");
+      const socket = pinnedSocket || await this.ensureConnected();
       const request = (pdu) => this.requestOnSocket(socket, pdu);
       return operation(request);
     });

@@ -12,7 +12,14 @@ end
 return module0()
 ]]
 local pipe=arg and arg[1]=="--pipe"
-local function run(filter,valve,condition)
+local function reply(kind)
+  if kind=="void" then return end
+  if kind=="one" then return 1 end
+  assert(kind=="true")
+  return true
+end
+local function run(filter,valve,condition,ao,dout,master)
+  ao,dout,master=ao or "true",dout or "true",master or "true"
   local now,started,writes,moves,grips=0,0,0,0,0
   local last="R37P001"
   local di,coils,reg={},{},{}
@@ -32,7 +39,7 @@ local function run(filter,valve,condition)
   if condition=="high" then di[13]=1 end
   coils[16]=1
   local env={type=type,select=select,math=math,ipairs=ipairs,pairs=pairs,tonumber=tonumber,
-    reader={AO="true",DO="true",M="true",current=function() return true end,
+    reader={AO=ao,DO=dout,M=master,current=function() return true end,
       invalid=function() error("Invalid simulated receipt") end,elapsed=function(t) return now-t end}}
   for name in body:gmatch("CELL_[A-Z_]+") do env[name]=name end
   for name in body:gmatch("HMI_[A-Z_]+") do env[name]=name end
@@ -54,15 +61,15 @@ local function run(filter,valve,condition)
     elseif p==5 then di[8],di[9]=1-v,v
     elseif p==6 then di[10],di[11]=v,1-v
     else assert(p==7) end
-    return true
+    return reply(master)
   end
   env.ModbusSlaveReadAI=function(k)
     if k=="HMI_HEARTBEAT" then return math.floor(now/700) end
     assert(k=="HMI_BATCH_TARGET");return 1
   end
   env.ModbusSlaveReadDI=function(k) return k=="HMI_START_REQ" and started or 0 end
-  env.ModbusSlaveWriteAO=function(k,_,v) reg[k]=v[1];return true end
-  env.ModbusSlaveWriteDO=env.ModbusSlaveWriteAO
+  env.ModbusSlaveWriteAO=function(k,_,v) reg[k]=v[1];return reply(ao) end
+  env.ModbusSlaveWriteDO=function(k,_,v) reg[k]=v[1];return reply(dout) end
   env.ModbusSlaveReadAO=function(k) return reg[k] end
   env.ModbusSlaveReadDO=env.ModbusSlaveReadAO
   local poll,process=assert(load(body,"R37 process","t",env))()
@@ -136,3 +143,9 @@ for f=1,6 do for v=1,2 do
 end end
 assert(moves==563 and writes==192)
 print("R37 Lua · 12 orders · 563 gemodelleerde bewegingen · 192 procesopdrachten · 36 DI13-fouten herkend")
+
+local choices={"one","true","void"}
+for _,ao in ipairs(choices) do for _,dout in ipairs(choices) do
+  for _,master in ipairs({"true","void"}) do run(1,1,nil,ao,dout,master) end
+end end
+print("R37 Lua · 18 gemodelleerde combinaties van Modbus-retourtypen op F1V1")

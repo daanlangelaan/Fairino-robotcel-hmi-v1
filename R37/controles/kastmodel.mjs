@@ -46,6 +46,7 @@ async function bench(t,already=false,external){
   const key={session:randomUUID(),invocation,program,crc,revision:2,review:"test"};
   let consoleSession=enclosedConsole(cfg,key);
   const supervision=Object.assign(()=>dry || consoleSession.read(),{airInput:true,onWithdrawal:f=>withdraw=f});
+  if(external?.onProduction)supervision.onProduction=external.onProduction;
   function tick(){
     if(!dry)consoleSession.accept({...key,type:seq?"present":"closedPresence",sequence:++seq,
       at:Number(process.hrtime.bigint())/1e6,stopImage:cfg.stopImage,supervising:true,exclusive:true,
@@ -63,6 +64,7 @@ async function bench(t,already=false,external){
   const timer=setInterval(tick,36);
   t.after(()=>clearInterval(timer));
   const owner=localWielandOwner({cfg,supervision,invocation,directory,current:()=>true,pauseQueries(){throw Error()},
+    transport:external?.transport,productionRuntime:external?.runtime,
     station:external?.station,canTransfer:counter=>external?.allow===true && counter===42 && active && !held,
     checkStart:async()=>{},readStopped:async()=>{tick();return {...stamp(),programState:1,mainCode:0,subCode:0,frames:pair};},
     controller:()=>({fr5Stopped:true,cycleRunning:false,rest:frames.read()})});

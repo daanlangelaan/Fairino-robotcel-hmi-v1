@@ -75,7 +75,8 @@ function qualify(s,lease,idle) {
   const {cell:c,controller:r,product:p}=s,op=c?.n9Operation,w=c?.wieland,h=r?.r37Host,f=h?.lastFrame;
   const inputs=productionInputs(c?.m31?.di);
   const deny=message=>({message,inputs});
-  if(op?.stationInput?.connected===false)return deny("Productie wacht op de lokale stationsdienst.");
+  if(h?.phase==="refused" && h.reason)return deny("FR5-koppeling · "+h.reason);
+  if(op?.stationInput?.connected===false)return deny(op.stationInput.issue || "Productie wacht op de lokale stationsdienst.");
   if(!op?.productionBound || !lease)return deny("Productiebediening niet gekoppeld aan de FR5.");
   if(op.guardedAir || op.valveSession)return deny("Onderhoud heeft de ventielbediening.");
   if(!idle || op.fixture!==false || !op.programControl || op.phase!=="released" || op.busy!==false ||
@@ -88,6 +89,7 @@ function qualify(s,lease,idle) {
       w.diagnosticWord!==0xffff || stopProcessImage(c.m31.doReadback)!==0)
     return deny("Geen actuele N9-productietoestand met vrije uitgangen.");
   if(inputs.length)return deny(inputs[0]);
+  if(h?.phase==="listening")return deny("De HMI luistert. R37_AUTO.lua wacht op handmatige start op de FR5.");
   if(!currentController(s))
     return deny("Wacht op R37_AUTO, punttabel en actuele FR5-koppeling.");
   if(!validTarget(p?.confirmed) || p.program!==automaticProgram || p.automatic!==true || p.preparing!==false ||
@@ -97,7 +99,8 @@ function qualify(s,lease,idle) {
       read(s.inputRegisters,"CELL_BATCH_DONE")!==0 || read(s.inputRegisters,"CELL_FAULT_CODE")!==0 ||
       !["CELL_RUNNING","CELL_FAULT_ACTIVE","CELL_GLUE_ACTIVE","CELL_BATCH_COMPLETE"].every(k=>read(s.discreteInputs,k)===false) ||
       read(s.discreteInputs,"CELL_COMMS_OK")!==true || s.coils?.length!==6 ||
-      !Array.from(s.coils).every(x=>x?.value===false))return deny("Wacht op bevestigd aantal, beide heartbeats en ruststand.");
+      !Array.from(s.coils).every(x=>x?.value===false))return deny(p?.outputIssue || (op.stationInput?.local && op.stationInput.issue) ||
+      "Wacht op bevestigd aantal, beide heartbeats en ruststand.");
   const a=lease.read(),at=performance.now();
   if(lease.signal.aborted || lease.fixture!==false || lease.simulated || a?.fixture || a?.simulated ||
       !fresh(at-a?.at,ttl) || a.session!==lease.session || a.revision!==lease.revision ||
@@ -106,7 +109,7 @@ function qualify(s,lease,idle) {
       a.clockOwner!==true || a.masterVerified!==true || a.slaveVerified!==true || a.m31Current!==true ||
       a.loadedSha!==bundle.bundleSha || a.tableSha!==bundle.tableSha || a.tableName!==bundle.tableName ||
       a.programState!==2 || a.fault!==false || typeof lease.requestStart!=="function")
-    return deny("Geen afzonderlijke starttoestemming voor deze order.");
+    return deny(op.stationInput?.issue || "Geen afzonderlijke starttoestemming voor deze order.");
   if(!f?.accepted || f.stopped!==true || f.fault!==false || f.drives!==1 || f.queue!==0 || f.si0!==0 || f.si1!==0 ||
       f.tool!==0 || f.work!==0 || !fresh(at-f.at,f.maxAgeMs) || !fresh(at-h.lastPoll?.at,ttl) ||
       !(a.toleranceDeg>0 && a.toleranceDeg<=0.02) || f.joints?.length!==6 ||
@@ -133,7 +136,9 @@ export function productionRequest(source) {
       // an expired poll, a different station or a reconnected controller.
       const lost=message=>{
         attempt.failed=true;
-        return status("uncertain",message || "Productiestatus onbevestigd. Geen automatische herhaling.");
+        const reason=s.controller?.r37Host?.reason;
+        return status("uncertain",message || (reason?"FR5-koppeling · "+reason+". ":"")+
+          "Productiestatus onbevestigd. Geen automatische herhaling.");
       };
       const r=s.controller,reading=r?.r37Host?.lastPoll;
       const now=performance.now(),w=c?.wieland;

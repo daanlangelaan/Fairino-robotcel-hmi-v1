@@ -67,7 +67,7 @@ export function bindProvider(lease){
     }
     must(abi.every(k=>p[k]===profile[k]),"Gewijzigde meetgrenzen of ABI");
     if(order)must(order.id===p.orderId&&order.target===p.target,"Andere order");
-    if(authorized)must(p.permittedOrderId===order.id&&p.motionPermit===true&&previous?.drives===1,
+    if(authorized)must(p.startCommitted!==false&&p.permittedOrderId===order.id&&p.motionPermit===true&&previous?.drives===1,
       "Toestemming ingetrokken of aandrijving uit");
     const now=performance.now();
     must(valid(now,p.at)&&(!previous||valid(now,previous.at,profile.maxFrameAgeMs))&&
@@ -109,7 +109,7 @@ export function bindProvider(lease){
   function onPoll(source,at,raw,feedback){return shield(()=>{
     const p=guard();
     must(source===socket,"Andere HMI-verbinding");
-    receipts.poll(at,performance.now(),raw,feedback);
+    receipts.poll(at,performance.now(),raw,feedback,p.startCommitted===undefined?undefined:p.target);
     if(!opened){
       const idle=decodeAutoRegisters(raw);
       must(!idle.requested&&!idle.otherRequest&&!idle.running&&!idle.glue,"Geen rustbeeld bij start");
@@ -163,7 +163,7 @@ export function bindProvider(lease){
       }
       received=undefined;
       if(op==="permit"){
-        must(p.permittedOrderId===order.id&&p.motionPermit===true&&previous.drives===1&&
+        must(p.startCommitted!==false&&p.permittedOrderId===order.id&&p.motionPermit===true&&previous.drives===1&&
           (authorized||receipts.valid(now)),"Geen onafhankelijke toestemming");
         authorized=true;
         return reply({permitted:true});

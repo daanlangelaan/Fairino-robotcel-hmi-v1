@@ -91,6 +91,7 @@ const scopedOwner = takeN9Scope(process.env,root,async phase=>{
     && error.value.subCode===0 && allRequestsIdle(), "Actuele stilstand of programmanaam ontbreekt");
   await checkController(phase,loaded.value);
 },motion.previewOnly,{current:powerChoice,pauseQueries:pauseForPowerOff,controller:onlineCabinetState,transport:stationTransport,
+  productionRuntime:()=>({client:modbusClient,rpc:fairinoRpc,host:r37Host?.view()}),
   canTransfer(counter){
     const s=field?.n9Operator?.status();
     return s?.phase==="released" && s.counter===counter && s.valveSession===true &&
@@ -924,7 +925,7 @@ function stationTransport(){
   if(!mb?.value || ![1,2].includes(state?.value) || error?.value?.mainCode!==0 ||
      error.value.subCode!==0 || !matchesCabinetProgram(name?.value) ||
      mb.value.fault!==false || mb.value.softwareStop!==false)return;
-  return {socket:sample.sampledSocket,at:sample.started,programState:state.value,fault:false};
+  return {socket:sample.sampledSocket,at:sample.started,programState:state.value,mb:mb.value,fault:false};
 }
 function onlineCabinetState() {
   const [mb,error,program,name]=robotReadings(),v=mb?.value;
@@ -1016,45 +1017,46 @@ const refreshRobot = createSingleFlight(async () => {
         : configurationMatches && normalizeProgramName(loaded.value) === fairinoProgramName,
       fault: mb.value.fault || error.value.mainCode !== 0 || error.value.subCode !== 0,
     } : null;
-  let reported;
-  if(round){
-    stationPoll={results,started,sampledSocket};
-    try{reported=round.finish({socket:sampledSocket,feedback,loaded:loaded.value,
-      error:error.value,program:program.value});}
-    finally{stationPoll=undefined;}
-  }
-  if(reported && registerOwner && !orderChannel && r37Host.view().current) {
-    try {
-      const current=registerOwner.read();
-      requireCondition(current?.socket===sampledSocket && current.singleWriter===true &&
-        current.registerOwner===true,"Geen actuele gedeelde R37-schrijfsessie");
-      registerPath=r37RegisterPath(modbusClient,registerOwner,undefined,automaticProgram);
-      orderChannel=registerPath.channel;
-      r36Selection=bindSelection(orderChannel);
-    } catch(e) {r37Host.cancel();throw e;}
-  }
-  if(firstSegment){
-    const same=matchesLoadedProgram(loaded.value,configuredProgram);
-    registerPath.observe(started,feedback && same ? {...feedback,program:configuredProgram}:null,modbusClient.socket);
-  }
-  if (recipeField) {
-    const orderSample=feedback && r36Counts(feedback) && !feedback.softwareStop
-      ? {...feedback,program:normalizeProgramName(loaded.value)} : null;
-    registerPath?.observe(started,matchesLoadedProgram(loaded.value,recipeProgram)
-      ? orderSample : null,modbusClient.socket);
-    r36Receipt.observe(started,orderSample);
-    r36Selection?.observe(started,orderSample,modbusClient.socket);
-  }
-  cycleStop.observe(started, feedback);
-  programEnd.observeRobot(endCell(), feedback, loaded.value, started);
-  // Display only. Never reuse an earlier program state after a failed poll.
-  const m = field.status().m31;
-  const previouslyOnline = m.connected && m.doReadback?.[C.DO_ROBOT_POWER] === true
-    && (results.every(r => r.status === "fulfilled") || robotSample?.previouslyOnline === true);
-  if (n9Trial && !results.every(r=>r.status==="rejected" && r.reason?.code==="ECONNREFUSED"))
-    field.invalidateTrial();
-  robotSample = { started, finished: performance.now(), results, errors, heartbeat, hr101, previouslyOnline, sampledSocket,
-    displayStarted:results.some(r=>r.status==="fulfilled") ? displayStarted : undefined };
+  let reported,m;
+  try {
+    if(round){
+      stationPoll={results,started,sampledSocket};
+      reported=round.finish({socket:sampledSocket,feedback,loaded:loaded.value,
+        error:error.value,program:program.value});
+    }
+    if(reported && registerOwner && !orderChannel && r37Host.view().current) {
+      try {
+        const current=registerOwner.read();
+        requireCondition(current?.socket===sampledSocket && current.singleWriter===true &&
+          current.registerOwner===true,"Geen actuele gedeelde R37-schrijfsessie");
+        registerPath=r37RegisterPath(modbusClient,registerOwner,undefined,automaticProgram);
+        orderChannel=registerPath.channel;
+        r36Selection=bindSelection(orderChannel);
+      } catch(e) {r37Host.cancel();throw e;}
+    }
+    if(firstSegment){
+      const same=matchesLoadedProgram(loaded.value,configuredProgram);
+      registerPath.observe(started,feedback && same ? {...feedback,program:configuredProgram}:null,modbusClient.socket);
+    }
+    if (recipeField) {
+      const orderSample=feedback && r36Counts(feedback) && !feedback.softwareStop
+        ? {...feedback,program:normalizeProgramName(loaded.value)} : null;
+      registerPath?.observe(started,matchesLoadedProgram(loaded.value,recipeProgram)
+        ? orderSample : null,modbusClient.socket);
+      r36Receipt.observe(started,orderSample);
+      r36Selection?.observe(started,orderSample,modbusClient.socket);
+    }
+    cycleStop.observe(started, feedback);
+    programEnd.observeRobot(endCell(), feedback, loaded.value, started);
+    // Display only. Never reuse an earlier program state after a failed poll.
+    m = field.status().m31;
+    const previouslyOnline = m.connected && m.doReadback?.[C.DO_ROBOT_POWER] === true
+      && (results.every(r => r.status === "fulfilled") || robotSample?.previouslyOnline === true);
+    if (n9Trial && !results.every(r=>r.status==="rejected" && r.reason?.code==="ECONNREFUSED"))
+      field.invalidateTrial();
+    robotSample = { started, finished: performance.now(), results, errors, heartbeat, hr101, previouslyOnline, sampledSocket,
+      displayStarted:results.some(r=>r.status==="fulfilled") ? displayStarted : undefined };
+  } finally {stationPoll=undefined;}
   originReader?.update(!r37Opening && !r37Host && (observingAir() || (!field.n9Operator?.busy && !field.valves?.busy)) && !queryPaused && !shuttingDown &&
     feedback?.programState===1 && (feedback.matches || (typeof loaded.value==="string" && loaded.value.length>0)) &&
     !feedback.fault && !feedback.running && m.connected && m.doReadback?.[C.DO_ROBOT_POWER]===true,
@@ -1168,7 +1170,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
-    hmiRelease:"3.7.1-minipc.3",
+    hmiRelease:"3.7.1-minipc.4",
     expectedProgram: automaticField ? expectedProgram : undefined,
     mode: bridgeMode,
     connected,
@@ -1412,6 +1414,10 @@ async function handleApi(req, res, url) {
       "Productkeuze alleen vanuit de lokale HMI");
     const body=await readJson(req);
     requireCondition(!req.aborted && !res.destroyed,"Aanvraag onderbroken");
+    const binding=scopedOwner?.productionLease?.read();
+    if(binding?.startCommitted!==undefined)
+      requireCondition(!binding.startCommitted && body.value===binding.target,
+        "Het aantal in lokaal toezicht is "+binding.target+".");
     await r36Selection.submit(body);
     r36Receipt.observe(performance.now(),null);
     sendJson(res,200,await snapshot());

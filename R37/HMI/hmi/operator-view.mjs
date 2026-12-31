@@ -134,12 +134,12 @@ export function bindOperatorView(doc) {
       ...(b?.sha?[["Lua "+b.sha.slice(0,8),matched?"sessie bevestigd":"HMI-referentie"]]:[]),
       ["Toezicht",({isolated:"lucht af",attended:"aanwezig"})[s.localConsole]||"ontbreekt"],
       ["Ventielen",s.valveSession?"sessie":"uit"],
-      ["Station",s.stationInput?.connected?"gekoppeld":"ontbreekt"],
+      ["Station",s.stationInput?.connected?"gekoppeld":s.stationInput?.local?"lokaal":"ontbreekt"],
       ["Productie",s.programControl?"gekoppeld":"uit"]
     ];
     const issues=[];
     if(s.phase==="ei" && c.restartSeconds>0)issues.push("Robotvoeding · wachttijd "+c.restartSeconds+" s.");
-    if(s.stationInput?.issue)issues.push((s.guardedAir ? "Productie · " : "")+s.stationInput.issue);
+    if(s.stationInput?.issue && (!s.stationInput.local || s.valveSession || s.productionBound))issues.push((s.guardedAir ? "Productie · " : "")+s.stationInput.issue);
     if(s.processIssue)issues.push(s.processIssue);
     if(s.supplyIssue)issues.push(s.supplyIssue);
     if(s.station)issues.push(s.station);
@@ -149,7 +149,7 @@ export function bindOperatorView(doc) {
       if(s.phase==="released" && !s.valveSession)issues.push("De vrijgave is gemeten zonder bevestigde onderhoudsstart. Geen ventielovername.");
       if(snapshot.serviceAir?.reason && !s.valveSession)issues.push(snapshot.serviceAir.reason);
     }
-    if(!s.programControl && !s.busy && !s.productionBound && s.valveSession)issues.push("Productie wacht op overdracht vanuit onderhoud.");
+    if(!s.stationInput?.local && !s.programControl && !s.busy && !s.productionBound && s.valveSession)issues.push("Productie wacht op overdracht vanuit onderhoud.");
     for(const input of snapshot.operations?.inputs??[])issues.push("Beginstand · "+input);
     const current=JSON.stringify([signals,issues]);
     if(previousDetail===current)return;

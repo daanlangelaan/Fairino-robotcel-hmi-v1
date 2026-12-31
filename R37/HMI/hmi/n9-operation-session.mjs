@@ -14,7 +14,7 @@ export function takeN9Scope(env,root,checkStart,preview,power) {
   if(!mode)return;
   const settings={invocation:env.INVOCATION_ID,directory:env.STATE_DIRECTORY,
     readStopped:({signal})=>readN9Stopped({host:env.FAIRINO_HOST,rpcPort:Number(env.FAIRINO_RPC_PORT||20003),signal}),
-    transport:power?.transport,canTransfer:power?.canTransfer,current:power?.current,pauseQueries:power?.pauseQueries};
+    productionRuntime:power?.productionRuntime,transport:power?.transport,canTransfer:power?.canTransfer,current:power?.current,pauseQueries:power?.pauseQueries};
   check(env.FAIRINO_PROGRAM_NAME===automaticProgram && env.FAIRINO_HOST==="192.168.58.2" && env.WIELAND_HOST==="192.168.58.30" && env.M31_REMOTE_IO_HOST==="192.168.58.7",
     "Wieland vereist de geïnstalleerde R37-toepassing");
   check(mode.cfg.maintenance==="closedCell" && typeof power?.readMonitored==="function","FR5-waarnemer ontbreekt");

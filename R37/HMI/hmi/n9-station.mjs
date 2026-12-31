@@ -17,7 +17,7 @@ export function stationLink(options,power,occupied){
     cfg.maintenance==="closedCell","Geen vaste lokale R37-koppeling");
   const {session,signal,cancel}=power;
   const key=Object.freeze({invocation,session,program:cfg.program,crc:cfg.crc,revision:cfg.revision,review:cfg.review});
-  const source=station(key,signal,options.transport);
+  const source=station(key,signal,options.transport,options.site);
   const {read,signal:loss}=source??{};
   check(source?.fixture===false && !source.simulated && typeof read==="function" &&
     loss instanceof AbortSignal && !loss.aborted && !opened.has(source) &&
@@ -46,7 +46,7 @@ export function stationLink(options,power,occupied){
   }
   function status(s){
     const p=sample();
-    if(!p)return {connected:false,issue:"Stationsdienst levert geen actuele meting."};
+    if(!p)return {connected:false,...(source.local?{local:true}:{}),issue:source.message?.()??"Stationsdienst levert geen actuele meting."};
     const target=routes[s.phase];
     const reasons=[];
     if(p.counter!==s.counter)reasons.push("andere N9-teller");
@@ -62,7 +62,7 @@ export function stationLink(options,power,occupied){
       if(target==="lock" && !access)reasons.push("bijbehorende aanvraag");
       if(target==="lock" && p.lockAreaClear!==true)reasons.push("slotzone vrij");
     }
-    return {connected:true,issue:reasons.length?"Te bevestigen · "+reasons.join(" · "):""};
+    return {connected:true,...(source.local?{local:true}:{}),issue:reasons.length?"Te bevestigen · "+reasons.join(" · "):(source.message?.()??"")};
   }
   function door(action,state){
     if(occupied() || lease || !doorAction(action) || routes[state.phase]!==action)return;

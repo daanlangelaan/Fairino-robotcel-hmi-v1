@@ -582,7 +582,9 @@ function renderStatus() {
     const summary=order?.phase==="cycleStopped" || order?.phase==="complete" ? "" :
       product.orderState==="uncertain" ? "Verzending onzeker. Geen automatische herhaling. · " :
       product.confirmed ? "Aantal bevestigd "+product.confirmed+" · " : "Aantal nog niet bevestigd · ";
-    productFeedback.textContent="Lua kiest op voorraad · "+summary+(order?.message || "Geen actuele productiebediening.")
+    const remaining=snapshot.controller?.r37Host?.remainingMs;
+    const windowText=Number.isFinite(remaining)?"Q4 · nog "+Math.floor(remaining/1000)+" s · ":"";
+    productFeedback.textContent=windowText+"Lua kiest op voorraad · "+summary+(order?.message || "Geen actuele productiebediening.")
       +(product.identity?.message?" · "+product.identity.message:"")
       +(snapshot.operations?.inputs?.length?" · "+snapshot.operations.inputs.join(" · "):"");
     const start=snapshot.operations;

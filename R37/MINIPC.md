@@ -1,8 +1,8 @@
 # R37 op de mini-pc
 
-**Versie 3.7.1-minipc.3 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
+**Versie 3.7.1-minipc.4 is in simulatie getest. Er is niets op de cel geïnstalleerd.** De Lua in deze HMI is gelijk aan de [uitlezing van de FR5 op 31 december](https://github.com/daanlangelaan/Fairino-robotcel-hmi-v1/blob/c9fc6b66f43a8c1cd1265479856543f8b90a932c/MiniPC-R37/README.md). De oude HMI-kopie met hash 6730718a is vervangen. Daarvoor is geen robotupload nodig. De simulatie van het proces en de tests van de stationsverbinding staan hieronder.
 
-De installatieprocedure wisselt uitsluitend de HMI. Voor normale toegang na een bevestigde onderhoudsstop gebruikt deze versie de bestaande lokale bediening. De [stationsdienst](HMI/tools/station-service.mjs) en [systemd-unit](HMI/deploy/systemd/fairino-hmi-station.service) zijn nog niet geactiveerd. Voor automatische productie ontbreekt de fysieke bron van actuele sessiegegevens en startbevestiging in de beschikbare MiniPC-export.
+De installatieprocedure wisselt uitsluitend de HMI. De [lokale productieoverdracht](HMI/hmi/r37-local-production.mjs) gebruikt het bestaande toezichtvenster van de mini-pc. De losse stationsdienst hoeft voor die route niet te worden geïnstalleerd. Dit pakket ondersteunt één lokaal bewaakte order per sessie. De Q4-klok van de bestaande Lua is beperkt tot 180 seconden, inclusief het instellen van het aantal en de orderafsluiting. De bediening op de fysieke cel is nog niet beproefd.
 
 Dit is een update voor een bestaande installatie. Begin met de controle. Deze leest het lokale profiel en de pakketbestanden. Ze bedient de machine niet. De bestanden in de hoofdmap van de repository horen bij een oudere HMI. Gebruik uitsluitend de map R37 van deze branch.
 
@@ -26,9 +26,9 @@ De update gebruikt systemd, de bestaande dienst `fairino-hmi.service`, gebruiker
 | M31 | De installer controleert de bestaande lokale identiteit en bewaart bij de eerste installatie een aparte kopie in `/etc/fairino-hmi-n9.mac`. Bij verschil stopt de installatie. De HMI blijft de werkelijke module bij het uitlezen controleren. |
 | N9 | Het bestaande `/etc/fairino-hmi-n9-session.json` bevat onder andere de projectspecifieke beoordeling, revisie en vijf stopwoorden. De update maakt hier geen waarden voor aan. |
 | FR5 | De controle vergelijkt de twee **meegeleverde** bestanden met het [manifest](HMI/hmi/r37-host/dist/manifest.json). De versies op de controller moeten afzonderlijk overeenkomen. Er wordt niets naar de robot geüpload. |
-| Station | De onafhankelijke bron op `/run/fairino-hmi-n9-input.sock` hoort bij de productieoverdracht en de deurroute met uitgeschakelde voeding. De controle meldt de aanwezigheid van de socket. De HMI toont of er actuele metingen binnenkomen. |
+| Station | Zonder `/run/fairino-hmi-n9-input.sock` gebruikt productie de lokale route. Een al aanwezige stationsbron krijgt bij opstarten voorrang. De keuze blijft vast gedurende de sessie. De externe bron blijft nodig voor een deurvraag bij uitgeschakelde voeding. |
 
-Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` ondersteunt de kast en het onderhoud, inclusief de nieuwe deurroute na Stop. De simulatie levert geen veldgegevens.
+Het venster voor lokaal toezicht op `/run/fairino-hmi-n9-custody.sock` ondersteunt de kast en het onderhoud, de deurroute na Stop en de afzonderlijke overdracht naar productie. De simulatie levert geen veldgegevens.
 
 ## Een nieuwe export vergelijken
 
@@ -58,7 +58,7 @@ sudo systemctl start fairino-hmi.service
 python3 -I minipc.py status
 ```
 
-De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.3, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
+De statusopdracht leest één lokaal HMI-bericht. Controleer versie 3.7.1-minipc.4, de verbindingen en de actieve fase. Bij een opstartfout geeft `sudo journalctl -u fairino-hmi.service -n 40 --no-pager` de lokale fout. Verwijder geen openstaande registraties.
 
 ## 3 · Bediening
 
@@ -71,6 +71,29 @@ sudo /usr/bin/dash /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh
 ```
 
 Het venster toont een verklaring die past bij de gemeten toevoer. Bevestig die uitsluitend als de beschreven toestand ter plaatse klopt. DI12 zit vóór V1. Een gemeten hoge SI/ACT bij het starten van de HMI geeft geen bestaande ventielsessie terug. De onderhoudsbediening hoort bij de in dezelfde sessie bevestigde Wieland Start. Het sluiten van het venster is geen stopopdracht.
+
+### Eén lokale productieorder
+
+De HMI neemt de geladen Lua en de punttabel niet over van een andere installatie. De [bestandscontrole](HMI/hmi/r37-fr5-files.mjs) vraagt de bestanden op via de bestaande FR5-verbinding en vergelijkt ze byte voor byte met het manifest. De naam van een opgevraagd bestand bewijst op zichzelf niet dat deze tabel actief is. Controleer de actieve tabel en de controllerconfiguratie lokaal. De operator bevestigt die gegevens, de exclusieve bediening en de volgende koppelingen bij de orderaanvraag.
+
+| Gegeven | Verwachting van de meegeleverde Lua |
+|---|---|
+| Programma en punten | FR 3.9.5, `R37_AUTO.lua`, actieve `point_table_R37_ALL_VM.db`, R37P001 t/m R37P110, gereedschap en werkstuk 0 |
+| Koppeling | Socket 0 van de FR5 naar de mini-pc op poort 18737, Modbus unit 1, HR103 als AI3, Modbus_0 naar M31. De HMI gebruikt het bestaande netwerkprofiel. Geen andere schrijver voor deze opdrachten. |
+| AO | Retour van `ModbusSlaveWriteAO`, een van `one`, `true` of `void` |
+| DO | Retour van `ModbusSlaveWriteDO`, een van `one`, `true` of `void` |
+| M | Retour van `ModbusMasterWriteDO`, een van `true` of `void` |
+
+`one` betekent precies één getal 1. `true` betekent precies één booleaanse waarde true. `void` betekent nul retourwaarden. Eén expliciete nil is iets anders. De drie waarden horen bij de Lua-functies op de geïnstalleerde controller. Ze zijn in de beschikbare export onbekend. Gebruik bestaande meetgegevens of de bevestigde configuratie van deze controller. Als M een getal teruggeeft, ondersteunt de huidige Lua dat profiel niet. De testwaarden zijn geen invuladvies.
+
+1. Begin in dezelfde lokale onderhoudssessie na bevestigde **Wieland Start**. De HMI controleert onder meer P001 in stilstand met gestopt programma, N9, de vrije procesuitgangen, de eindstanden, DI13 en voorraad. Er vindt geen automatisch aanrijden van P001 plaats.
+2. De invoervorm in het toezichtvenster is `PRODUCTIE n AO DO M`. Vervang n door het aantal en de drie letters door de vastgestelde retourtypen. Deze keuze geeft de handbediening over. Na de bestandscontrole meldt de HMI dat ze op de FR5 wacht. Een onderbroken overdracht geeft geen automatische herstart.
+3. Het openen van de verbinding vanuit de geladen Lua blijft een handmatige programmastart op de FR5 volgens de lokale inbedrijfstellingsprocedure. De HMI geeft geen opdracht voor moduswisseling, inschakeling van de aandrijvingen of ProgramRun. De serienummers van de frames, actuele stilstand in AUTO op P001 en de terugmeldingen worden afzonderlijk gecontroleerd.
+4. Controleer het aantal in de HMI. Stel het in als het afwijkt. Een al kloppend aantal met verse bevestiging hoeft niet opnieuw geschreven te worden. De HMI vergelijkt HR100 met IR103 en volgt HR101 en IR105. Bij een ander aantal blijft de startkeuze uit.
+5. Met `VRIJ n` in hetzelfde venster bevestigt de operator de bewegingsvrijgave voor die specifieke order. Pas **Start productie** en de bevestiging in de HMI vragen de order aan via CO100. De [startaanvraag](HMI/hmi/r37-start-edge.mjs) controleert hoog en laag op dezelfde Modbus-verbinding. Alleen nieuwe terugmeldingen van de FR5 bevestigen de lopende cyclus. Bij ontbrekende bevestiging volgt geen herhaling. Controleer dan de fysieke toestand en de werkelijke CO100-stand.
+6. De HMI toont de resterende Q4-tijd. De teller begint bij de klokstart en loopt ook tijdens het wachten op een order. Het toegestane aantalsbereik zegt niets over het aantal producten dat binnen die tijd past. De software voorspelt de cyclusduur niet. **Stop na cyclus** is een aparte procesopdracht. Na afsluiting vervalt deze eenmalige sessie. Er is geen automatische vervolgbatch of terugschakeling naar onderhoud. Sluiten van het venster of verlopen van de klok is geen machine-stop.
+
+De lokale koppeling gebruikt de bestaande referentie voor P001, een tolerantie van 0,02 graden, opeenvolgende statusframes met tellerstap 1, een maximale frameleeftijd van 200 ms en een segmenttijd van 3000 ms. De bewegingsaanroep verwacht één numerieke retourwaarde. Dit zijn instellingen uit het stationsmodel. Bevestig de geschiktheid voor de fysieke controller en het traject. De toepassingssoftware en deze tijden vervullen geen veiligheidsfunctie.
 
 ### Normale toegang na Stop in de simulatie
 

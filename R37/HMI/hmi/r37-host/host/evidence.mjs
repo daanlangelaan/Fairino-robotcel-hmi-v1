@@ -42,7 +42,7 @@ export class Receipts {
   }
   // Accept the same complete register image the normal HMI just consumed.
   // Never count a mere FC04 transaction as delivery of the end result.
-  poll(at,now,raw,feedback){
+  poll(at,now,raw,feedback,expectedTarget){
     const v=decodeAutoRegisters(raw);
     check(age(now,at)&&(this.#at===undefined||at>this.#at&&this.valid(at)),"HMI-meetgat");
     check(feedback?.matches===true&&feedback.programState===2&&!v.softwareStop&&!v.fault&&
@@ -52,7 +52,7 @@ export class Receipts {
     const tick=(old,counter)=>observeLuaHeartbeat(old,{time:at,program,state:2,counter,strict:true});
     this.#h=tick(this.#h,v.hmi); this.#r=tick(this.#r,v.lua); this.#at=at;
     if(!this.#target){
-      if(!v.target||!this.#counters(now)||!v.comms||v.otherRequest||v.requested||v.running||
+      if((expectedTarget!==undefined&&expectedTarget!==v.target)||!v.target||!this.#counters(now)||!v.comms||v.otherRequest||v.requested||v.running||
         v.complete||v.done||v.count||v.glue||v.target>250||v.echo!==v.target||v.state!==30){
         this.#offer.observe(at,null);
         return;

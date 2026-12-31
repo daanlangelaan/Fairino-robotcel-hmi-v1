@@ -1,10 +1,12 @@
 # FAIRINO FR5 · R37 / Wieland N9 · mini-pc
 
-**3.7.1-minipc.3** · simulatieversie van de bestaande Linux-HMI. De HMI gebruikt dezelfde Lua als de FR5-export van 31 december. De nieuwe route voor normale toegang na Wieland Stop is getest met de bedienpagina, het lokale toezicht en gemodelleerde signalen. Er is niets op de cel geïnstalleerd.
+**3.7.1-minipc.4** · installatiekandidaat voor één lokaal bewaakte productieorder in de bestaande HMI. De HMI gebruikt dezelfde Lua als de FR5-export van 31 december. De overdracht, de Modbus-startaanvraag en de terugmelding zijn in simulatie getest. Er is niets op de cel geïnstalleerd.
 
-**[Actueel testverslag](SIMULATIE.md)** · [Installatie, controle en herstel](MINIPC.md)
+**[Bediening, installatie en herstel](MINIPC.md)** · [Testverslag](SIMULATIE.md) · [Overdracht aan de FR5](HMI/hmi/r37-local-production.mjs)
 
-Bij lokaal bewaakt onderhoud blijven de robotvoedingsopdracht en de toevoer vóór V1 aan tijdens de deurvraag. De HMI vraagt toegang aan via DO11. Wieland beslist over KU. De afzonderlijke stationsbron is nog nodig voor de deurroute met uitgeschakelde voeding en voor automatische productie. De onderstaande simulatie en de uitslagen in de map simulatie horen bij de oorspronkelijke versie.
+Voor de lokaal bewaakte order gebruikt de HMI het bestaande toezichtvenster. Bij normale toegang na Wieland Stop blijven DO16 en de toevoer vóór V1 aan. De HMI vraagt toegang aan via DO11. Wieland beslist over KU. De afzonderlijke stationsbron is alleen nodig voor de andere deurroute met uitgeschakelde voeding of bij keuze voor externe stationsbediening.
+
+**Grenzen van deze versie** · De operator start de geladen Lua op de controller. Q4 biedt één order per sessie met een klok van maximaal 180 seconden. Voor doorlopende productie over meerdere sessies is verdere ontwikkeling nodig. De actieve tabelkeuze, de Modbus-indeling, de drie Lua-retourtypen en het gedrag op de fysieke cel zijn nog niet hier vastgesteld.
 
 ## Herkomst van R37
 
@@ -34,9 +36,9 @@ De gegevens over installatie, koppeling en echte reacties zijn hiermee niet vast
 
 De [uitgebreide testset](controles/) controleert onder meer deurvoorwaarden, asstand, productiestart, terugmelding, uitgangen en verbindingsverlies. De importpaden verwijzen naar de meegeleverde HMI. De volledige lokale proefomgeving met de browser en alle 14 groepen valt buiten deze publicatie.
 
-Voer vanuit deze map op Linux met Node.js 20 en Bubblewrap uit. Het script gebruikt een geïsoleerde netwerkruimte en koppelt de bron alleen-lezen aan.
+Voer vanuit deze map op Linux met Node.js vanaf 20.3, texlua en Bubblewrap uit. Het script gebruikt een geïsoleerde netwerkruimte en koppelt de bron alleen-lezen aan.
 
 ```sh
 sha256sum -c SHA256SUMS
-bash check.sh controles/*.test.mjs controles/laat-bericht.mjs
+bash check.sh --test-concurrency=1 controles/*.test.mjs controles/laat-bericht.mjs controles/order-keten.mjs
 ```

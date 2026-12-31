@@ -168,6 +168,9 @@ def status():
     expected=s.get('expectedProgram')
     if expected:print('HMI-referentie ·',expected['name'],expected['sha'])
     print('Stationsbron',op.get('stationInput','geen meting'))
+    host=(s.get('controller') or {}).get('r37Host') or {}
+    if host: print('FR5-koppeling',host.get('phase'),host.get('reason') or '')
+    if host.get('remainingMs') is not None: print('Q4 resterend',int(host['remainingMs']//1000),'s')
     print('HMI biedt aan ·', ', '.join(k for k,v in (c.get('permitted') or {}).items() if v is True) or 'geen kastopdracht')
     for item in (s.get('serviceAir') or {}).get('items',[]):
         print(item.get('label'), '·',item.get('feedback'), '·',item.get('reason') or ', '.join(
@@ -220,7 +223,7 @@ def inspect_site():
                 stat.S_IMODE(s.st_mode)==0o660 and s.st_nlink==1, 'Afwijkende stationssocket.')
         print('Stationssocket aanwezig. Gebruik status om de gegevensstroom te controleren.')
     else:
-        print('Geen stationssocket aangetroffen. Productie en de deurroute met uitgeschakelde voeding wachten op de onafhankelijke bron. Toegang na onderhoudsstop gebruikt lokaal toezicht.')
+        print('Lokale productie via het toezichtvenster. Alleen de aparte deurroute met uitgeschakelde voeding vereist de externe stationsbron.')
     for p in (STATE/'n9-74600eeb-cabinet.pending',STATE/'n9-74600eeb-valve.pending',STORE/'n9-pending'):
         if os.path.lexists(p):print('Openstaande registratie ·',p)
     return mac

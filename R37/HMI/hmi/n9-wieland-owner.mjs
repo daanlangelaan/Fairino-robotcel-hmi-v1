@@ -57,7 +57,9 @@ export function localWielandOwner(options) {
       m.di?.[I.DI_AIR_PRESSURE_OK]===true && stopProcessImage(m.doReadback)===0 &&
       options.canTransfer?.(facts.counter)===true && air?.transfer(facts.counter,proof.toleranceDeg)===true;
   }
-  const station=stationLink({...options,takeProduction},power,
+  const station=stationLink({...options,takeProduction,
+    site:{cfg,supervision,controller,readBank:()=>({m,w}),canTransfer:options.canTransfer,
+      runtime:options.productionRuntime}},power,
     ()=>!!active || !!(air?.engaged && !air.transferred) || !!air?.busy || !!air?.unresolved);
   let openedBy;
   function localDoor(req){
