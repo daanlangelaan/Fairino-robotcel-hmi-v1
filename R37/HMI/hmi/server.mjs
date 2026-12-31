@@ -1167,6 +1167,7 @@ async function createSnapshot() {
   }).catch((error) => pushLog(`Videorecorder fout: ${error.message}`));
 
   const sample = {
+    hmiRelease:"3.7.1-minipc.1",
     mode: bridgeMode,
     connected,
     endpoint: bridgeMode === "modbus" ? `${fairinoHost}:${fairinoPort}` : "local mock",

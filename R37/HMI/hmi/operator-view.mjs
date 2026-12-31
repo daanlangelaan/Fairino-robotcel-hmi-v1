@@ -117,6 +117,52 @@ export function bindOperatorView(doc) {
     }, true);
   }
 
+  let previousDetail;
+  function showCommission(snapshot,show) {
+    const links=el("n9Links"),area=el("n9Commission"),checks=el("n9Checks");
+    if(!links || !area || !checks)return;
+    const c=snapshot?.cell,s=c?.n9Operation;
+    if(!show || !s || s.fixture || s.phase==="uncertain" || snapshot.interruption ||
+        !c.m31?.connected || !c.wieland?.connected){
+      links.hidden=area.hidden=true;
+      previousDetail=undefined;
+      return;
+    }
+    const signals=[
+      ["Toezicht",({isolated:"lucht af",attended:"aanwezig"})[s.localConsole]||"ontbreekt"],
+      ["Ventielen",s.valveSession?"sessie":"uit"],
+      ["Station",s.stationInput?.connected?"gekoppeld":"ontbreekt"],
+      ["Productie",s.programControl?"gekoppeld":"uit"]
+    ];
+    const issues=[];
+    if(s.phase==="ei" && c.restartSeconds>0)issues.push("Robotvoeding · wachttijd "+c.restartSeconds+" s.");
+    if(s.stationInput?.issue)issues.push(s.stationInput.issue);
+    if(s.processIssue)issues.push(s.processIssue);
+    if(s.supplyIssue)issues.push(s.supplyIssue);
+    if(s.station)issues.push(s.station);
+    if(!s.programControl && ["observing","powered","released","held"].includes(s.phase)){
+      if(s.localConsole==="absent" || (s.localConsole==="isolated" && c.m31.di?.[11]===true))
+        issues.push("Lokaal toezicht · open het bedienvenster op de mini-pc met sudo /opt/fairino-robotcel-hmi/hmi/n9-ei-local.sh");
+      if(s.phase==="released" && !s.valveSession)issues.push("De vrijgave is gemeten zonder bevestigde onderhoudsstart. Geen ventielovername.");
+      if(snapshot.serviceAir?.reason && !s.valveSession)issues.push(snapshot.serviceAir.reason);
+    }
+    if(!s.programControl && !s.busy && !s.productionBound && s.valveSession)issues.push("Productie wacht op overdracht vanuit onderhoud.");
+    for(const input of snapshot.operations?.inputs??[])issues.push("Beginstand · "+input);
+    const current=JSON.stringify([signals,issues]);
+    if(previousDetail===current)return;
+    previousDetail=current;
+    links.hidden=false;
+    links.replaceChildren(...signals.map(([label,value])=>{
+      const tag=doc.createElement("span");
+      tag.textContent=label+" · "+value;
+      tag.dataset.absent=String(value==="ontbreekt");
+      return tag;
+    }));
+    checks.replaceChildren(...[...new Set(issues)].map(text=>{
+      const row=doc.createElement("li");row.textContent=text;return row;
+    }));
+    area.hidden=!issues.length;
+  }
   return (snapshot, tab, { running = false, fault = false } = {}) => {
     const cell = snapshot?.cell;
     const w = cell?.wieland;
@@ -175,6 +221,7 @@ export function bindOperatorView(doc) {
     const beforeEi=operator && physical && !!controls.powerOff && !session && cell.n9BeforeEi===true
       && cell.eiTest && cell.motionReleased===false && cell.startAllowed===false && !cell.n9Startup?.trial;
     if(panel)panel.hidden=!(inPanel || beforeEi);
+    showCommission(snapshot,inPanel);
     if(panel?.dataset) {
       panel.dataset.powerOnly=String(inPanel && session.powerOnly===true);
       panel.dataset.wieland=String(inPanel && session.localWieland===true);
@@ -215,6 +262,9 @@ export function bindOperatorView(doc) {
       el("n9PanelHint").textContent=closed?snapshot.interruption:session.localWieland ? (session.busy?"Wacht op de terugmelding.":
         session.phase==="uncertain"?[session.observation,"Bediening onbevestigd. Controleer de installatie ter plaatse."].filter(Boolean).join(" "):
         session.phase==="observing"?session.observation || "Wacht op de actuele kaststand.":
+        session.phase==="ei" && cell.restartSeconds>0?"Robotvoeding beschikbaar over "+cell.restartSeconds+" s.":
+        session.phase==="released" && session.valveSession && !session.programControl && allowed.releaseStop?
+          "Onderhoud actief · open Pneumatiek voor de ventielbediening. Wieland Stop laat de robotvoeding aan.":
         session.station || session.processIssue || (session.upstreamStop && session.pressureIssue ? session.pressureIssue :
         allowed.releaseStop?"SI en ACT aan · Wieland Stop laat de robotvoeding aan.":
         allowed.newStart?"Wieland Start vraagt SI en ACT aan. Het programma blijft gestopt.":

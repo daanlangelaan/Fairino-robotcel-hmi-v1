@@ -1,3 +1,6 @@
 HMI/** -text
 simulatie/** -text
 controles/** -text
+minipc.py text eol=lf
+SHA256SUMS text eol=lf
+check.sh text eol=lf

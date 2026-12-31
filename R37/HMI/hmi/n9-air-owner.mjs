@@ -20,6 +20,7 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
   const enclosed=closedPolicy(cfg);
   if(!enclosed)return;
   const local=closedPresence;
+  let cycle=0,stoppedBy;
   let custody,reference,started=false,ended=false,inFlight,broken=false,transferred=false;
   const outstanding=()=>{
     try{return !!lstatSync(join(directory,"n9-74600eeb-valve.pending"),{throwIfNoEntry:false});}
@@ -106,15 +107,29 @@ export function guardedAir({supervision,controller,invocation,directory},cfg,pow
       transferred=true;
       return true;
     },
+    get cycle(){return cycle;},
+    // A completed attended Stop may be followed by a NEW local declaration.
+    // The field operator independently checks held, counter and output history.
+    // No action, no reset and no valve ticket is issued by this transition.
+    endMaintenance(){
+      if(signal.aborted || !ended || started || transferred || inFlight || outstanding() || broken)return false;
+      const p=supervision();
+      if(!p || typeof p.session!=="string" || !p.session || p.session===stoppedBy ||
+         local(p) || p.exclusive!==true || p.airIsolated!==true ||
+         p.motionBlocked!==true || p.externalStartBlocked!==true)return false;
+      ended=false;
+      custody=reference=stoppedBy=undefined;
+      return true;
+    },
     get busy(){return !!inFlight;},
     get unresolved(){return outstanding();},
     get started(){return started;},
     get engaged(){return started || ended || local(supervision());},
-    withdraw(){if(started || inFlight || custody)broken=true;},
+    withdraw(){if(!ended && (started || inFlight || custody))broken=true;},
     begin(p){custody=p.operator;reference=p.rest;},
-    finish(action,result) {
+    finish(action,result,operator) {
       if(result!=="observed") {broken=true;return;}
-      if(action==="newStart")started=true;
-      if(action==="releaseStop"){ended=true;started=false;}
+      if(action==="newStart"){started=true;cycle++;}
+      if(action==="releaseStop"){ended=true;started=false;stoppedBy=operator;}
     }});
 }

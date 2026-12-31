@@ -118,11 +118,12 @@ export function siteSupervision(cfg) {
     }
     const id=identity();
     if(!id || id===used)return;
-    used=id;
     const key={session:randomUUID(),invocation,program:cfg.program,crc:cfg.crc,
       revision:cfg.revision,review:cfg.review};
     const prompt=closedPolicy(cfg)?display?.():undefined;
     if(closedPolicy(cfg) && !prompt)return;
+    // Do not spend the socket before the first valid measurement exists.
+    used=id;
     const s=createConnection(consolePath),c=channel={s,id,at:now(),sequence:0,prompt,awaiting:!!prompt};
     const hello=()=>sendFrame(s,{type:"hello",...key,pid:process.pid,stopImage:cfg.stopImage});
     readFrames(s,f=>{

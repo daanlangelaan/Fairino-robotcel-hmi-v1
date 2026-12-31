@@ -123,6 +123,11 @@ export function localWielandOwner(options) {
     enclosed:cfg.maintenance==="closedCell",
     lostFrames(){if(cfg.maintenance==="closedCell" && air?.engaged && !air.transferred)withdraw();},
     stopImage:cfg.stopImage,checkStart,readStopped,observe,available,
+    stationStatus(s){return station?.status(s)??{connected:false,issue:"Stationsdienst ontbreekt."};},
+    consoleStatus(){
+      const p=supervision();
+      return !p?"absent":p.airIsolated===true?"isolated":p.source==="closedCell"?"attended":"unknown";
+    },
     get doorBound(){return station?.doorBound===true;},
     get productionBound(){return station?.programBound===true;},
     get transferActive(){return !!air?.transferred && !!station?.lease && !station.lease.signal.aborted;},
@@ -133,10 +138,27 @@ export function localWielandOwner(options) {
     ...(air?{valves:air.valves}:{}),
     get airMode(){return air?.engaged===true && !air.transferred;},
     get airStarted(){return air?.started===true;},
+    get airCycle(){return air?.cycle;},
+    endMaintenance(counter){
+      const t=performance.now();
+      if(active || signal.aborted || station?.reserved || !live(m,t) || !live(w,t) ||
+          w.eventCounter!==counter || !w.stopLatched || w.stopEcho || w.stopIdle!==true ||
+          !w.activeLocked || !w.passiveClosed || !w.s0Ok || w.fault || !w.ei || w.si || w.act ||
+          w.access || w.unlockCommand || m.di?.[I.DI_AIR_PRESSURE_OK]!==false ||
+          stopProcessImage(m.doReadback)!==0)return false;
+      const r=controller();
+      return r?.cycleRunning===false && r.fr5Stopped===true && air?.endMaintenance()===true;
+    },
     onWithdrawal(f){check(!onLoss && typeof f==="function","Dubbele afnemer");onLoss=f;},
     get issue(){return power.issue;},
     reason(s) {
       if(s.busy || !["powered","released","held"].includes(s.phase))return "";
+      if(s.phase==="held" && air?.engaged){
+        if(s.processIssue)return s.processIssue;
+        if(air.unresolved)return "Ventielopdracht onbevestigd. Controleer het lokale logboek.";
+        if(m?.di?.[I.DI_AIR_PRESSURE_OK]!==false)return "Stop bevestigd. Voor reset is een nieuwe lokale bevestiging van afgesloten lucht nodig. DI12 is nog hoog.";
+        return "Stop bevestigd. Bevestig de fysieke isolatie opnieuw via het lokale bedienvenster. Wacht op FR5-stilstand.";
+      }
       const result=issue({...s,action:s.phase==="released"?"releaseStop":s.phase==="powered"?"newStart":"reset"},s.phase==="powered");
       return typeof result==="string"?result:"";
     },
@@ -174,7 +196,7 @@ export function localWielandOwner(options) {
       active=undefined;
       const ok=a.append("settle",{result,...(reason?{reason,step}:{})});
       a.record.abort();
-      if(a.operator)air.finish(req.action,ok?result:"uncertain");
+      if(a.operator)air.finish(req.action,ok?result:"uncertain",a.operator);
       if(!ok || result==="uncertain")cancel();
       return ok;
     }});

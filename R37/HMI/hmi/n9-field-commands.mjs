@@ -338,6 +338,15 @@ export class N9FieldCommands {
       this.#watchSupply=!this.#maintenanceReady(m,w);
     }
     this.#observeImage(m);
+    // No adoption of an existing latch on boot. This phase is reachable only
+    // through our observed Stop. A retained output or loss is never cleared.
+    if(this.#phase==="held" && this.#siteAir() && !this.#delivery &&
+       !this.#retained && this.#image===0 && !this.#supplyLost &&
+       this.#authority.endMaintenance(this.#count)){
+      this.#pending=undefined;
+      ++this.#custodyRevision;
+      this.#airConflict=false;
+    }
     this.#last={m:m.checkedAt,w:w.checkedAt};
     this.recheckOffers();
   }

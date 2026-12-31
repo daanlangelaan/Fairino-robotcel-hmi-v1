@@ -1,0 +1,72 @@
+"""Filesystem tests only. Never invoke systemd or modify a real installation."""
+import importlib.util
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('install',Path(__file__).resolve().parents[1]/'minipc.py')
+install = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(install)
+
+class Install(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home=Path(temp.name)
+        for key in ['LIVE','STORE','STATE','PIN','LOCK','SITE','CONFIG']:
+            ctx=patch.object(install,key,home/key)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        for path in [install.STORE,install.LIVE,install.STATE]:
+            path.mkdir()
+        (install.LIVE/'old').write_text('test')
+        install.CONFIG.write_text('leave')
+        install.SITE.write_text('local')
+        install.PIN.write_text('site')
+        (install.STATE/'archive').write_text('record')
+        self.stage=home/'staged'
+        self.stage.mkdir()
+        ctx=patch.object(install,'system',return_value='inactive')
+        self.system=ctx.start()
+        self.addCleanup(ctx.stop)
+
+    def test_build_and_restore(self):
+        install.stage(install.ROOT,install.package(install.ROOT),self.stage)
+        install.exchange(self.stage)
+        self.assertEqual((install.LIVE/'.n9-diagnostics-only').read_text(),'74600eeb\n')
+        self.assertTrue(os.access(install.LIVE/'hmi/n9-ei-local.sh',os.X_OK))
+        self.assertFalse((install.LIVE/'controles').exists())
+        self.assertTrue((install.LIVE/'hmi/r37-host/dist/R37_AUTO.lua').is_file())
+        saved,=install.STORE.iterdir()
+        self.assertRegex(saved.name,r'^r37-[0-9]{8}T[0-9]{12}Z$')
+        install.exchange(saved)
+        self.assertEqual((install.LIVE/'old').read_text(),'test')
+        self.assertEqual((install.STATE/'archive').read_text(),'record')
+        self.assertEqual(install.SITE.read_text(),'local')
+        self.assertEqual(install.CONFIG.read_text(),'leave')
+        self.assertEqual(install.PIN.read_text(),'site')
+
+    def test_rollback_on_failure(self):
+        with self.assertRaises(FileNotFoundError):install.exchange(self.stage/'absent')
+        self.assertEqual((install.LIVE/'old').read_text(),'test')
+
+    def test_active(self):
+        self.system.return_value='active'
+        with self.assertRaises(ValueError):install.exchange(self.stage)
+        self.assertTrue((install.LIVE/'old').exists())
+
+    def test_pending(self):
+        for p in (install.STATE/'n9-74600eeb-valve.pending',install.STATE/'n9-74600eeb-cabinet.pending',install.STORE/'n9-pending'):
+            p.write_text('preserve')
+            with self.assertRaises(ValueError):install.exchange(self.stage)
+            self.assertEqual(p.read_text(),'preserve')
+            p.unlink()
+
+    def test_parser(self):
+        self.assertEqual(install.environment('FAIRINO_PROGRAM_NAME="R37_AUTO.lua"\n# skip\nM31_REMOTE_IO_PORT=502'),
+                         {'FAIRINO_PROGRAM_NAME':'R37_AUTO.lua','M31_REMOTE_IO_PORT':'502'})
+        with self.assertRaises(ValueError):install.environment('PORT=8787\nPORT=8799')
+
+if __name__=='__main__':unittest.main()

@@ -44,6 +44,26 @@ export function stationLink(options,power,occupied){
       return Object.freeze({...p});
     }catch{cancel();return;}
   }
+  function status(s){
+    const p=sample();
+    if(!p)return {connected:false,issue:"Stationsdienst levert geen actuele meting."};
+    const target=routes[s.phase];
+    const reasons=[];
+    if(p.counter!==s.counter)reasons.push("andere N9-teller");
+    if(target){
+      for(const [field,label] of [["doorControl","deurtoestemming"],["exclusive","exclusieve bediening"],
+        ["externalStartBlocked","externe start geblokkeerd"],["motionBlocked","beweging geblokkeerd"],
+        ["airIsolated","lucht geïsoleerd"],["fr5Isolated","FR5 geïsoleerd"],["s0Ok","S0"]])
+        if(p[field]!==true)reasons.push(label);
+      if(p.cycleRunning!==false)reasons.push("cyclus niet bevestigd uit");
+      if(p.programControl!==false)reasons.push("programma niet vrijgegeven door productie");
+      if(p.fr5Stopped===true)reasons.push("FR5 meldt stilstand in plaats van isolatie");
+      if(["offAfterStop","openMaintenance"].includes(s.phase) && p.powerOffConfirmed!==true)reasons.push("voeding uit");
+      if(target==="lock" && !access)reasons.push("bijbehorende aanvraag");
+      if(target==="lock" && p.lockAreaClear!==true)reasons.push("slotzone vrij");
+    }
+    return {connected:true,issue:reasons.length?"Te bevestigen · "+reasons.join(" · "):""};
+  }
   function door(action,state){
     if(occupied() || lease || !doorAction(action) || routes[state.phase]!==action)return;
     const p=sample();
@@ -106,7 +126,7 @@ export function stationLink(options,power,occupied){
     }
   }):undefined;
   const seen=new Set();
-  return Object.freeze({program,sample,hasProduction,
+  return Object.freeze({program,sample,status,hasProduction,
     get doorBound(){return !lease && sample()?.doorControl===true;},
     get programBound(){return !!program && !!lease && !lease.signal.aborted && sample()?.programControl===true;},
     get lease(){return lease;},

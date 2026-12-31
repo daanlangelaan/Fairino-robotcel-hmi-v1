@@ -2188,3 +2188,11 @@ b[data-bit="true"], #simStock button[aria-pressed="true"] { color: var(--green);
 .point-uses {display:grid;gap:6px;margin-top:8px}
 #pointsChanges .point-uses button {font-size:14px;background:#202e47;color:#c5daff;border:1px solid #3c5378}
 #pointsChanges .point-uses button:hover {background:#294f9b}
+
+#n9Links {display:flex;flex-wrap:wrap;gap:4px 8px}
+#n9Links span {padding:3px 6px;background:#1f3345;color:#dfeafa;font-size:13px;border-radius:4px}
+#n9Links span[data-absent="true"] {background:#43301e;color:#ffe0aa}
+#n9Commission {font-size:14px;line-height:1.35;overflow-wrap:anywhere;min-width:0}
+#n9Commission summary {cursor:pointer;color:#b9dafb;padding:6px 0}
+#n9Checks {padding-left:20px;margin:4px 0;color:#dde6f0}
+#n9Checks li+li {margin-top:5px}

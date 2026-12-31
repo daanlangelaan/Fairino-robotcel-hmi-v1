@@ -57,6 +57,7 @@ export function valveService(op,owner) {
       typeof scope.finish!=="function")return;
   const {client,gateway,expectedMac}=io;
   const session=owner.session,site=localAirOwner(owner);
+  let cycle=0;
   let initial,epoch=0,offers=[],writing=false,expected=0,waitFor,failed="",last="",source;
   const clear=()=>{offers=[];epoch++;};
   function fail(text){
@@ -80,6 +81,15 @@ export function valveService(op,owner) {
       !m.doReadback[O.DO_GLUE_TRIGGER] && !w.stopLatched && !w.stopEcho;
   }
   function observe(m,w) {
+    // A fresh confirmed Start gets fresh socket references and fresh
+    // tickets. Never resume a cancelled session or adopt a pending output.
+    if(site && owner.airStarted && owner.airCycle!==cycle && !writing && !waitFor){
+      clear();
+      cycle=owner.airCycle;
+      initial=source=undefined;
+      expected=0;
+      failed=last="";
+    }
     if(failed)return;
     if(!valid(m,w)){
       clear();
@@ -114,13 +124,29 @@ export function valveService(op,owner) {
   }
   function view(air,cell){
     const {m31:m,wieland:w}=io.status(),s=cell.n9Operation;
-    if(site && s?.guardedAir!==true)return air;
+    if(site && s?.guardedAir!==true){
+      const why=s?.productionBound ? "Ventielen in beheer van productie." :
+        s?.phase==="released" ? "SI en ACT actief zonder lokale onderhoudsstart. Alleen een afzonderlijke Stop is mogelijk bij geldig toezicht." :
+        s?.phase==="held" ? s.processIssue || s.station || "Wieland Stop bevestigd. Een nieuwe Start is vereist." :
+        s?.observation || s?.station || "Wacht op de lokale onderhoudsstart vanaf het bedienpaneel.";
+      if(air.fresh){
+        air.reason=why;
+        for(const item of air.items){
+          item.reason=why;
+          for(const a of item.actions)a.reason=why;
+        }
+      }
+      return air;
+    }
     observe(m,w);
     const stopped=s?.phase==="held" && !s.busy && air.fresh && s.counter===w?.eventCounter &&
       n9Cabinet({simulated:false,m31:m,wieland:w}).phase==="stopLatched" && !writing;
     const global=stopped ? ["Wieland Stop bevestigd. Cilinderdruk onbekend.",s.processIssue,
       "Geen automatische hervatting."].filter(Boolean).join(" ") : failed || (writing?"Opdracht wordt gecontroleerd.":
       waitFor?waitFor.label+" · wacht op de eindstand.":
+      site && s?.valveSession!==true ? s?.station || (s?.phase==="released"
+        ? "Vrijgave gemeten zonder bevestigde onderhoudsstart. Geen overname van ventielen."
+        : "Wacht op een bevestigde Wieland Start voor Onderhoud.") :
       !initial || !air.fresh || !valid(m,w) || !s || s.programControl || !cell.enabled || cell.busy ||
       !cell.permitted?.releaseStop || !s.offers?.releaseStop || cell.motionReleased!==false ||
       cell.diagnosticOnly!==false ? "Geen actuele onderhoudstoestemming." : "");

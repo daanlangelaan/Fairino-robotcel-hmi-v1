@@ -36,12 +36,18 @@ function fieldFresh(m,now) {
 function display(spec,m) {
   const {id,label,sensors,output} = spec;
   const inputs = sensors.map(([index,label])=>({channel:"DI"+(index+1),label,
-    value:m && spec!==gripper ? m.di[index] : null}));
+    value:m ? m.di[index] : null}));
   const value = m ? m.doReadback[O[output]] : null;
   const base = {id,label,channel:"DO"+(O[output]+1),value,inputs};
   const show = (state,feedback) => ({...base,state,feedback});
   if (!m) return show("stale","Geen actuele M31-meting.");
-  if (spec===gripper) return show("missing","Stand en grip onbekend · DI3–DI5 niet gemonteerd.");
+  if (spec===gripper) {
+    const active=inputs.filter(i=>i.value);
+    if(active.length>1)return show("conflict","Meerdere grijperstanden actief · controleer DI3–DI5.");
+    if(!active.length)return show("unknown","Geen grijperstand gemeld op DI3–DI5.");
+    const {channel,label}=active[0];
+    return show("known",channel+" hoog · "+label+" gemeld. Grip niet gemeten.");
+  }
   const [rest,work]=inputs;
   if (rest.value && work.value) return show("conflict","Tegenstrijdig · beide eindstanden actief.");
   if (!rest.value && !work.value) return show("unknown","Geen eindstand bevestigd.");

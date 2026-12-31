@@ -38,7 +38,8 @@ export function doorStatus(c){
   if(w.si || w.act)reasons.push("SI of ACT actief");
   if(d.signals.do16)reasons.push("voedingsopdracht aan");
   if(d.signals.di12)reasons.push("DI12 hoog vóór V1 valt buiten de huidige deurlogica");
-  if(!op.doorBound)reasons.push("lokale deurbediening niet gekoppeld");
+  if(op.stationInput?.issue)reasons.push(op.stationInput.issue);
+  else if(!op.doorBound)reasons.push("lokale deurbediening niet gekoppeld");
   else if(!reasons.length)reasons.push("geen passende opdracht voor deze fase");
   return "Deur · "+reasons.join(" · ");
 }
@@ -60,6 +61,7 @@ function qualify(s,lease,idle) {
   const {cell:c,controller:r,product:p}=s,op=c?.n9Operation,w=c?.wieland,h=r?.r37Host,f=h?.lastFrame;
   const inputs=productionInputs(c?.m31?.di);
   const deny=message=>({message,inputs});
+  if(op?.stationInput?.connected===false)return deny("Productie wacht op de lokale stationsdienst.");
   if(!op?.productionBound || !lease)return deny("Productiebediening niet gekoppeld aan de FR5.");
   if(op.guardedAir || op.valveSession)return deny("Onderhoud heeft de ventielbediening.");
   if(!idle || op.fixture!==false || !op.programControl || op.phase!=="released" || op.busy!==false ||
